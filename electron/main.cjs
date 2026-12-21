@@ -1,8 +1,9 @@
 'use strict';
 
-const { app, BrowserWindow, WebContentsView, ipcMain, session, Menu } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, Menu, dialog } = require('electron');
 const path = require('node:path');
-const { hostOf, isTrackerHost, clamp } = require('../lib/core.js');
+const fs = require('node:fs');
+const { hostOf, isTrackerHost, clamp, parseOpenSearch } = require('../lib/core.js');
 
 const HOME_URL = `file://${path.join(__dirname, '..', 'index.html')}`;
 const tabs = new Map();
@@ -127,6 +128,94 @@ function installShields(ses) {
   });
 }
 
+/* ---------- extensions ---------- */
+function extensionsFile() {
+  return path.join(app.getPath('userData'), 'orbit-extensions.json');
+}
+
+function readExtensionPaths() {
+  try {
+    const list = JSON.parse(fs.readFileSync(extensionsFile(), 'utf8'));
+    return Array.isArray(list) ? list.filter(p => typeof p === 'string' && p) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeExtensionPaths(list) {
+  try {
+    fs.mkdirSync(path.dirname(extensionsFile()), { recursive: true });
+    fs.writeFileSync(extensionsFile(), JSON.stringify([...new Set(list)], null, 2));
+  } catch { /* keep the running extensions even if the file cannot be written */ }
+}
+
+function listExtensions() {
+  try {
+    return session.defaultSession.getAllExtensions().map(ext => ({
+      id: ext.id,
+      name: ext.name || 'Extension',
+      version: ext.version || '',
+      description: (ext.manifest && ext.manifest.description) || '',
+      path: ext.path || ''
+    }));
+  } catch {
+    return [];
+  }
+}
+
+async function loadStoredExtensions() {
+  for (const dir of readExtensionPaths()) {
+    try { await session.defaultSession.loadExtension(dir, { allowFileAccess: true }); } catch { /* skip broken or removed folders */ }
+  }
+}
+
+async function loadUnpackedExtension() {
+  const picked = await dialog.showOpenDialog(mainWindow, {
+    title: 'Load unpacked extension',
+    buttonLabel: 'Load extension',
+    properties: ['openDirectory']
+  });
+  if (picked.canceled || !picked.filePaths.length) return { cancelled: true, list: listExtensions() };
+  const dir = picked.filePaths[0];
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+    if (!manifest || !manifest.name || !manifest.version || !manifest.manifest_version) {
+      return { ok: false, error: 'manifest.json needs name, version and manifest_version', list: listExtensions() };
+    }
+    const ext = await session.defaultSession.loadExtension(dir, { allowFileAccess: true });
+    const paths = readExtensionPaths();
+    const others = paths.filter(p => p !== dir);
+    writeExtensionPaths([...others, dir]);
+    return { ok: true, extension: { id: ext.id, name: ext.name, version: ext.version }, list: listExtensions() };
+  } catch (err) {
+    return { ok: false, error: (err && err.message) ? err.message : 'Could not load this folder', list: listExtensions() };
+  }
+}
+
+async function removeExtensionById(id) {
+  if (typeof id !== 'string' || !id) return { list: listExtensions() };
+  const found = session.defaultSession.getAllExtensions().find(ext => ext.id === id);
+  try { if (found) await session.defaultSession.removeExtension(id); } catch { /* already gone */ }
+  if (found && found.path) writeExtensionPaths(readExtensionPaths().filter(p => p !== found.path));
+  return { list: listExtensions() };
+}
+
+async function importSearchEngine(xmlUrl) {
+  const url = validRemoteUrl(xmlUrl);
+  if (!url) return { ok: false, error: 'Use an http:// or https:// address' };
+  try {
+    const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return { ok: false, error: 'Server returned HTTP ' + res.status };
+    const text = await res.text();
+    if (text.length > 200000) return { ok: false, error: 'File is too large' };
+    const found = parseOpenSearch(text, res.url || url);
+    if (!found) return { ok: false, error: 'No OpenSearch search address found' };
+    return { ok: true, name: found.name, url: found.url };
+  } catch (err) {
+    return { ok: false, error: (err && err.name === 'TimeoutError') ? 'The server took too long to answer' : 'Could not fetch that address' };
+  }
+}
+
 function registerIpc() {
   ipcMain.handle('orbit:navigate', (_event, { id, url } = {}) => navigateTab(id, url));
   ipcMain.handle('orbit:activate', (_event, { id } = {}) => {
@@ -211,6 +300,10 @@ function registerIpc() {
     return { shields: shieldsOn, total: blockedTotal };
   });
   ipcMain.handle('orbit:get-shields', () => ({ shields: shieldsOn, total: blockedTotal }));
+  ipcMain.handle('orbit:import-search', (_event, { url } = {}) => importSearchEngine(url));
+  ipcMain.handle('orbit:extensions-list', () => listExtensions());
+  ipcMain.handle('orbit:extensions-load', () => loadUnpackedExtension());
+  ipcMain.handle('orbit:extensions-remove', (_event, { id } = {}) => removeExtensionById(id));
 }
 
 function createWindow() {
@@ -219,7 +312,7 @@ function createWindow() {
     height: 860,
     minWidth: 760,
     minHeight: 520,
-    backgroundColor: '#090b12',
+    backgroundColor: '#0f1117',
     autoHideMenuBar: true,
     title: 'Orbit — Personal browser',
     webPreferences: {
@@ -238,12 +331,13 @@ function createWindow() {
   activeId = 1;
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
   session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => callback());
   installShields(session.defaultSession);
+  await loadStoredExtensions();
   app.on('web-contents-created', (_event, contents) => contents.on('will-attach-webview', (event) => event.preventDefault()));
   registerIpc();
   createWindow();
