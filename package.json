@@ -1,8 +1,8 @@
 {
   "name": "orbit-browser",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
-  "description": "Orbit 2 — a calm personal browser with vertical tabs, spaces, shields and a command palette",
+  "description": "Orbit — a small, fast personal browser with tabs, shields, search import and Chrome extensions",
   "main": "electron/main.cjs",
   "scripts": {
     "start": "electron .",
