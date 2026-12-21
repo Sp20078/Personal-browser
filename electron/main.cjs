@@ -1,12 +1,16 @@
 'use strict';
 
-const { app, BrowserWindow, WebContentsView, ipcMain, session } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, Menu } = require('electron');
 const path = require('node:path');
+const { hostOf, isTrackerHost, clamp } = require('../lib/core.js');
 
 const HOME_URL = `file://${path.join(__dirname, '..', 'index.html')}`;
 const tabs = new Map();
 let mainWindow;
 let activeId = null;
+let shieldsOn = true;
+let blockedTotal = 0;
+const blockedBySite = Object.create(null);
 
 function validId(id) {
   return Number.isInteger(id) && id > 0;
@@ -20,6 +24,10 @@ function validRemoteUrl(value) {
   } catch {
     return null;
   }
+}
+
+function sendToUI(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 }
 
 function stateFor(tab, extra = {}) {
@@ -36,7 +44,7 @@ function stateFor(tab, extra = {}) {
 }
 
 function sendState(tab, extra) {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('orbit:state', stateFor(tab, extra));
+  sendToUI('orbit:state', stateFor(tab, extra));
 }
 
 function setTabVisible(tab, visible) {
@@ -47,7 +55,7 @@ function wireTab(tab) {
   const contents = tab.view.webContents;
   contents.on('did-start-loading', () => sendState(tab));
   contents.on('did-stop-loading', () => sendState(tab));
-  contents.on('did-navigate', (_event, url) => { tab.url = url; sendState(tab); });
+  contents.on('did-navigate', (_event, url) => { tab.url = url; tab.home = false; sendState(tab); });
   contents.on('did-navigate-in-page', (_event, url) => { tab.url = url; sendState(tab); });
   contents.on('page-title-updated', (_event, title) => { tab.title = title; sendState(tab); });
   contents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
@@ -59,9 +67,13 @@ function wireTab(tab) {
   contents.on('will-redirect', (event, url) => {
     if (!validRemoteUrl(url)) event.preventDefault();
   });
+  contents.on('found-in-page', (_event, result) => {
+    sendToUI('orbit:find-result', { id: tab.id, matches: result.matches || 0, active: result.activeMatchOrdinal || 0 });
+  });
+  // Links that ask for a new window open in a new Orbit tab instead.
   contents.setWindowOpenHandler(({ url }) => {
     const safeUrl = validRemoteUrl(url);
-    if (safeUrl) navigateTab(tab.id, safeUrl);
+    if (safeUrl) sendToUI('orbit:open-url', { url: safeUrl, fromTab: tab.id });
     return { action: 'deny' };
   });
 }
@@ -95,6 +107,24 @@ function navigateTab(id, url) {
   tab.home = false;
   tab.view.webContents.loadURL(safeUrl).catch(() => {});
   return true;
+}
+
+function installShields(ses) {
+  ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+    if (!shieldsOn || details.resourceType === 'mainFrame') return callback({});
+    let hostname = '';
+    try { hostname = new URL(details.url).hostname; } catch { return callback({}); }
+    if (!isTrackerHost(hostname)) return callback({});
+    blockedTotal += 1;
+    let site = '';
+    for (const tab of tabs.values()) {
+      if (tab.view.webContents.id === details.webContentsId) { site = hostOf(tab.url); break; }
+    }
+    const key = site || 'other';
+    blockedBySite[key] = (blockedBySite[key] || 0) + 1;
+    sendToUI('orbit:shield', { host: hostname, site: key, siteCount: blockedBySite[key], total: blockedTotal });
+    callback({ cancel: true });
+  });
 }
 
 function registerIpc() {
@@ -144,22 +174,76 @@ function registerIpc() {
     setTabVisible(tab, visible);
     return true;
   });
+  ipcMain.handle('orbit:find', (_event, { id, text, forward, findNext } = {}) => {
+    const tab = tabFor(id);
+    if (!tab || typeof text !== 'string' || !text) return false;
+    tab.view.webContents.findInPage(text, { forward: forward !== false, findNext: Boolean(findNext) });
+    return true;
+  });
+  ipcMain.handle('orbit:stop-find', (_event, { id } = {}) => {
+    const tab = tabFor(id);
+    if (!tab) return false;
+    tab.view.webContents.stopFindInPage('clearSelection');
+    return true;
+  });
+  ipcMain.handle('orbit:zoom', (_event, { id, factor } = {}) => {
+    const tab = tabFor(id);
+    if (!tab || !Number.isFinite(Number(factor))) return false;
+    const zoom = clamp(Number(factor), 0.5, 2.5);
+    tab.view.webContents.setZoomFactor(zoom);
+    return zoom;
+  });
+  ipcMain.handle('orbit:forget-site', async (_event, { origin } = {}) => {
+    try {
+      const safe = new URL(origin).origin;
+      await session.defaultSession.clearStorageData({ origin: safe });
+      return safe;
+    } catch {
+      return false;
+    }
+  });
+  ipcMain.handle('orbit:clear-data', async () => {
+    await session.defaultSession.clearStorageData();
+    return true;
+  });
+  ipcMain.handle('orbit:set-shields', (_event, on) => {
+    shieldsOn = Boolean(on);
+    return { shields: shieldsOn, total: blockedTotal };
+  });
+  ipcMain.handle('orbit:get-shields', () => ({ shields: shieldsOn, total: blockedTotal }));
 }
 
 function createWindow() {
-  mainWindow = new BrowserWindow({ webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  mainWindow = new BrowserWindow({
+    width: 1320,
+    height: 860,
+    minWidth: 760,
+    minHeight: 520,
+    backgroundColor: '#090b12',
+    autoHideMenuBar: true,
+    title: 'Orbit — Personal browser',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false
+    }
+  });
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (url !== HOME_URL) event.preventDefault();
   });
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.loadURL(HOME_URL);
   createTab(1);
   activeId = 1;
 }
 
 app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
   session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => callback());
+  installShields(session.defaultSession);
   app.on('web-contents-created', (_event, contents) => contents.on('will-attach-webview', (event) => event.preventDefault()));
   registerIpc();
   createWindow();
