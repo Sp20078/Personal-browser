@@ -3,104 +3,63 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Orbit — a calm, private personal browser with vertical tabs, spaces, shields and a command palette.">
-  <meta name="theme-color" content="#090b12">
+  <meta name="description" content="Orbit — a fast, private personal browser with tabs, shields and extensions.">
+  <meta name="theme-color" content="#0f1117">
   <title>Orbit — Personal browser</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23090b12'/%3E%3Ctext x='32' y='46' font-size='40' text-anchor='middle' fill='%239276ff'%3E✦%3C/text%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f1117'/%3E%3Ctext x='32' y='46' font-size='40' text-anchor='middle' fill='%238b7cf6'%3E✦%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="noise" aria-hidden="true"></div>
-  <div class="sidebar-scrim" id="sidebarScrim" data-action="toggle-sidebar" aria-hidden="true"></div>
-  <div class="app-shell">
-    <aside class="sidebar" id="sidebar" aria-label="Tabs and spaces">
-      <div class="side-head">
-        <div class="brand-mark" aria-hidden="true">✦</div>
-        <div class="brand-text"><strong>Orbit</strong><small>personal browser</small></div>
-        <button class="icon-button" data-action="toggle-sidebar" aria-label="Hide sidebar" title="Hide sidebar (Ctrl+B)">«</button>
-      </div>
-      <div class="side-label"><span>Spaces</span><button class="mini-button" data-action="add-space" aria-label="New space" title="New space">＋</button></div>
-      <div class="spaces" id="spaces" role="group" aria-label="Spaces"></div>
-      <div class="side-label" id="essentialsLabel" hidden><span>Essentials</span><small>pinned</small></div>
-      <div class="tab-list essentials" id="essentials" role="group" aria-label="Essentials"></div>
-      <div class="side-label"><span id="spaceTitle">Tabs</span><button class="mini-button" id="newTab" data-action="new-tab" aria-label="Open a new tab" title="New tab (Ctrl+T)">＋</button></div>
-      <div class="tab-list" id="tabs" role="tablist" aria-label="Open tabs"></div>
-      <nav class="side-nav" aria-label="Sections">
-        <button class="side-link" type="button" data-action="show-view" data-view="home"><span>⌂</span>Home</button>
-        <button class="side-link" type="button" data-action="show-view" data-view="history"><span>◷</span>History</button>
-        <button class="side-link" type="button" data-action="show-view" data-view="bookmarks"><span>★</span>Saved</button>
-        <button class="side-link" type="button" data-action="show-view" data-view="settings"><span>⚙</span>Settings</button>
-      </nav>
-      <div class="side-foot">
-        <button class="side-private" type="button" data-action="new-private" title="New private tab (Ctrl+Shift+P)"><span>◐</span>Private tab</button>
-      </div>
-    </aside>
+  <div class="browser">
+    <header class="tabstrip" aria-label="Tabs">
+      <div class="tabs" id="tabs" role="tablist" aria-label="Open tabs"></div>
+      <button class="new-tab" id="newTab" type="button" data-action="new-tab" aria-label="New tab" title="New tab (Ctrl+T)">＋</button>
+    </header>
 
-    <div class="workspace">
-      <header class="browser-header" id="toolbar">
-        <button class="icon-button sidebar-toggle" data-action="toggle-sidebar" aria-label="Toggle sidebar" title="Toggle sidebar (Ctrl+B)">☰</button>
-        <div class="history-controls" aria-label="History controls">
-          <button id="backButton" aria-label="Go back" title="Back (Alt+←)">‹</button>
-          <button id="forwardButton" aria-label="Go forward" title="Forward (Alt+→)">›</button>
-          <button id="reloadButton" aria-label="Reload page" title="Reload (F5)">↻</button>
-          <button id="homeButton" aria-label="Orbit home" title="Home">⌂</button>
-        </div>
-        <form class="omnibox-wrap" id="searchForm" role="search">
-          <span class="omnibox-icon" id="omniboxIcon" aria-hidden="true">⌕</span>
-          <input id="omnibox" autocomplete="off" spellcheck="false" placeholder="Search the web or enter a URL" aria-label="Search the web or enter a URL" role="combobox" aria-expanded="false" aria-controls="suggestions" aria-autocomplete="list">
-          <button type="button" class="clear-input" id="clearInput" aria-label="Clear address bar">×</button>
-          <span class="secure-chip" id="secureChip">DuckDuckGo</span>
-          <div class="suggestions" id="suggestions" role="listbox" aria-label="Address suggestions" hidden></div>
-        </form>
-        <div class="toolbar-actions">
-          <button class="toolbar-action" id="bookmarkButton" aria-label="Bookmark this page" aria-pressed="false" title="Bookmark (Ctrl+D)">☆</button>
-          <button class="toolbar-action shield-button" id="shieldsButton" aria-label="Open shields" aria-expanded="false" aria-controls="shieldsPanel" title="Orbit Shields" data-action="toggle-shields-panel">⬡<span class="shield-badge" id="shieldBadge" hidden>0</span></button>
-          <button class="toolbar-action" id="themeToggle" aria-label="Change accent theme" title="Change accent theme">◐</button>
-          <button class="header-action" id="paletteButton" aria-label="Open command palette" title="Command palette (Ctrl+K)">⌘K</button>
-        </div>
-      </header>
-      <div class="load-bar" id="loadBar" aria-hidden="true"></div>
-      <div class="find-bar" id="findBar" hidden>
-        <span aria-hidden="true">⌕</span>
-        <input id="findInput" type="text" placeholder="Find in page…" aria-label="Find in page" autocomplete="off">
-        <span class="find-count" id="findCount" aria-live="polite"></span>
-        <button class="mini-button" id="findPrev" aria-label="Previous match" title="Previous (Shift+Enter)">↑</button>
-        <button class="mini-button" id="findNext" aria-label="Next match" title="Next (Enter)">↓</button>
-        <button class="mini-button" id="findClose" aria-label="Close find bar" title="Close (Esc)">×</button>
+    <div class="toolbar" role="toolbar" aria-label="Browser toolbar">
+      <div class="nav-buttons">
+        <button id="backButton" type="button" aria-label="Go back" title="Back (Alt+←)">‹</button>
+        <button id="forwardButton" type="button" aria-label="Go forward" title="Forward (Alt+→)">›</button>
+        <button id="reloadButton" type="button" aria-label="Reload" title="Reload (F5)">↻</button>
+        <button id="homeButton" type="button" aria-label="New tab" title="New tab">⌂</button>
       </div>
-      <div class="shields-panel" id="shieldsPanel" role="dialog" aria-label="Orbit Shields" hidden></div>
-      <div class="content-grid" id="contentGrid">
-        <section class="main-content" id="mainContent" aria-live="polite"></section>
-        <aside class="activity-panel" id="activityPanel" aria-label="Recent activity"></aside>
+      <form class="omnibox" id="searchForm" role="search">
+        <span class="site-icon" id="siteIcon" aria-hidden="true">⌕</span>
+        <input id="omnibox" autocomplete="off" spellcheck="false" placeholder="Search with DuckDuckGo or type a URL" aria-label="Search or enter a URL" role="combobox" aria-expanded="false" aria-controls="suggestions" aria-autocomplete="list">
+        <button type="button" class="clear-input" id="clearInput" aria-label="Clear address bar">×</button>
+        <button type="button" class="star" id="bookmarkButton" aria-label="Bookmark this page" aria-pressed="false" title="Bookmark (Ctrl+D)">☆</button>
+        <div class="suggestions" id="suggestions" role="listbox" aria-label="Suggestions" hidden></div>
+      </form>
+      <div class="toolbar-actions">
+        <button class="tool-button shield" id="shieldsButton" type="button" aria-label="Orbit Shields" aria-expanded="false" aria-controls="shieldsPanel" title="Orbit Shields">⬡<span class="badge" id="shieldBadge" hidden>0</span></button>
+        <button class="tool-button" id="extensionsButton" type="button" aria-label="Extensions" aria-expanded="false" aria-controls="extensionsPanel" title="Extensions">⊞</button>
+        <button class="tool-button" id="menuButton" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menuPanel" title="Menu">⋮</button>
       </div>
-      <footer class="statusbar">
-        <span class="status-left"><i class="status-dot" id="statusDot"></i><span id="statusText">Orbit is ready</span></span>
-        <span class="status-right">
-          <span class="status-shields" title="Trackers and ads blocked this session (desktop app)">⬡ <b id="statusShields">0</b> blocked</span>
-          <span class="status-sep">·</span>
-          <button id="zoomLabel" title="Reset zoom">100%</button>
-          <span class="status-sep">·</span>
-          <button id="accentLabel">Nebula theme</button>
-        </span>
-      </footer>
     </div>
+
+    <div class="load-bar" id="loadBar" aria-hidden="true"></div>
+
+    <div class="find-bar" id="findBar" hidden>
+      <input id="findInput" type="text" placeholder="Find in page" aria-label="Find in page" autocomplete="off">
+      <span class="find-count" id="findCount" aria-live="polite"></span>
+      <button type="button" class="mini" id="findPrev" aria-label="Previous match" title="Previous (Shift+Enter)">↑</button>
+      <button type="button" class="mini" id="findNext" aria-label="Next match" title="Next (Enter)">↓</button>
+      <button type="button" class="mini" id="findClose" aria-label="Close find bar" title="Close (Esc)">×</button>
+    </div>
+
+    <div class="popover shields" id="shieldsPanel" role="dialog" aria-label="Orbit Shields" hidden></div>
+    <div class="popover extensions" id="extensionsPanel" role="dialog" aria-label="Extensions" hidden></div>
+    <div class="popover menu" id="menuPanel" role="dialog" aria-label="Browser menu" hidden></div>
+
+    <main class="content" id="content">
+      <section class="page" id="mainContent" aria-live="polite"></section>
+    </main>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-
-  <div class="overlay palette" id="palette" role="dialog" aria-modal="true" aria-label="Command palette" hidden>
-    <div class="palette-box">
-      <div class="palette-search"><span aria-hidden="true">⌕</span><input id="paletteInput" placeholder="Type a command, tab, bookmark or search…" aria-label="Command search" autocomplete="off"><kbd>esc</kbd></div>
-      <div class="commands" id="paletteList" role="listbox" aria-label="Commands"></div>
-      <div class="palette-foot"><span>↑↓ to move</span><span>↵ to open</span><span>esc to close</span></div>
-    </div>
-  </div>
-
-  <div class="overlay dialog" id="dialog" hidden></div>
+  <div class="overlay" id="dialog" role="dialog" aria-modal="true" hidden></div>
 
   <script src="lib/core.js"></script>
-  <script src="views.js"></script>
-  <script src="panels.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
