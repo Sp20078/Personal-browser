@@ -3,6 +3,12 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const invoke = (channel, value) => ipcRenderer.invoke(channel, value);
+const on = (channel, callback) => {
+  if (typeof callback !== 'function') return () => {};
+  const listener = (_event, payload) => callback(payload);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+};
 
 contextBridge.exposeInMainWorld('orbit', {
   navigate: ({ id, url } = {}) => invoke('orbit:navigate', { id, url }),
@@ -14,10 +20,15 @@ contextBridge.exposeInMainWorld('orbit', {
   reload: (id) => invoke('orbit:reload', { id }),
   setBounds: ({ x, y, width, height } = {}) => invoke('orbit:set-bounds', { x, y, width, height }),
   setVisible: (visible) => invoke('orbit:set-visible', Boolean(visible)),
-  onState: (callback) => {
-    if (typeof callback !== 'function') return () => {};
-    const listener = (_event, state) => callback(state);
-    ipcRenderer.on('orbit:state', listener);
-    return () => ipcRenderer.removeListener('orbit:state', listener);
-  }
+  findInPage: ({ id, text, forward, findNext } = {}) => invoke('orbit:find', { id, text, forward, findNext }),
+  stopFind: (id) => invoke('orbit:stop-find', { id }),
+  setZoom: ({ id, factor } = {}) => invoke('orbit:zoom', { id, factor }),
+  forgetSite: (origin) => invoke('orbit:forget-site', { origin }),
+  clearData: () => invoke('orbit:clear-data'),
+  setShields: (on) => invoke('orbit:set-shields', Boolean(on)),
+  getShields: () => invoke('orbit:get-shields'),
+  onState: (callback) => on('orbit:state', callback),
+  onFindResult: (callback) => on('orbit:find-result', callback),
+  onShield: (callback) => on('orbit:shield', callback),
+  onOpenUrl: (callback) => on('orbit:open-url', callback)
 });
