@@ -82,7 +82,9 @@ The tests use Node's built-in test runner: URL/search resolution, tracker matchi
 
 - `index.html` — page shell
 - `styles.css` — layout, themes and views
-- `app.js` — tabs, spaces, navigation, views, palette, shields panel, dialogs
+- `app.js` — state, tabs, spaces, navigation, palette, find, shortcuts and the desktop bridge
+- `views.js` — view markup and rendering helpers (home, page, history, bookmarks, settings, tabs, activity)
+- `panels.js` — shields panel and the small dialogs for spaces, quick links and data clearing
 - `lib/core.js` — pure helpers shared by the UI and Electron main (URL resolution, tracker list, time and byte labels)
 - `electron/main.cjs` — window, isolated views, shields request filter, find, zoom, permissions
 - `electron/preload.cjs` — safe `window.orbit` bridge

@@ -63,15 +63,19 @@ test('time labels, byte labels and clamp behave', () => {
 test('UI shell has the new Orbit controls and views', () => {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  const views = fs.readFileSync(path.join(root, 'views.js'), 'utf8');
+  const panels = fs.readFileSync(path.join(root, 'panels.js'), 'utf8');
   for (const id of ['omnibox', 'tabs', 'essentials', 'spaces', 'shieldsButton', 'shieldsPanel', 'paletteInput', 'findBar', 'dialog', 'mainContent']) {
     assert.match(html, new RegExp(`id="${id}"`) , `index.html should have id="${id}"`);
   }
-  assert.match(app, /id="historyList"/);
-  assert.match(app, /Bookmarks<\/h1>/);
-  assert.match(html, /src="lib\/core\.js"/);
-  assert.match(html, /src="app\.js"/);
+  assert.match(views, /id="historyList"/);
+  assert.match(views, /Bookmarks<\/h1>/);
+  assert.match(panels, /renderShields/);
+  for (const src of ['lib/core.js', 'views.js', 'panels.js', 'app.js']) {
+    assert.match(html, new RegExp(`src="${src.replace('.', '\\.')}"`));
+  }
   assert.match(app, /orbit:v2/);
-  assert.match(app, /toggle-shields/);
+  assert.match(panels, /toggle-shields/);
   assert.match(app, /setZoom/);
   assert.match(app, /findInPage/);
 });
