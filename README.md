@@ -1,24 +1,20 @@
 # Orbit — Personal browser
 
-Orbit is a calm personal browser with a plain HTML/CSS/JavaScript interface and an optional Electron desktop runtime. Version 2 adds vertical tabs, spaces, a real history and bookmark store, shields, a filterable command palette, a find bar, zoom, private tabs and a bigger set of keyboard shortcuts.
+Orbit is a small personal browser. It has a compact, Brave-style window: a horizontal tab strip, one toolbar, a start page with a search box and top sites, a shields panel, bookmarks, history and a simple settings page. The interface is plain HTML, CSS and JavaScript. An optional Electron runtime loads real web pages.
 
 ## Run locally
-
-For the full desktop browser, install dependencies and start Electron:
 
 ```bash
 npm install
 npm start
 ```
 
-For a UI-only preview, use any static file server:
+For the web preview (no live pages, no tracker blocking):
 
 ```bash
 python3 -m http.server 8080
 # open http://localhost:8080
 ```
-
-The UI-only preview saves your data in the browser and shows search and page states. Live pages, tracker blocking and site-data clearing work in the Electron runtime.
 
 ## Tests
 
@@ -26,74 +22,60 @@ The UI-only preview saves your data in the browser and shows search and page sta
 npm test
 ```
 
-The tests use Node's built-in test runner: URL/search resolution, tracker matching, time labels and source contracts for the UI and the Electron runtime.
+## Features
 
-## What is new in version 2
+- **Tabs** — horizontal tab strip with favicons, close buttons, a loading spinner, reopen closed tab and a private tab that is not saved to history.
+- **Toolbar** — back, forward, reload, new tab, an omnibox with history/bookmark suggestions, a bookmark star, shields, extensions and a menu.
+- **Start page** — search box that uses the default search engine, top sites with add and remove.
+- **Search engines** — DuckDuckGo, Brave Search, Startpage, Google and Bing. Import more from an OpenSearch XML address or add one by hand with a `%s` search template in Settings.
+- **Orbit Shields** — shows blocked trackers and ads per site and this session, with switches for tracker blocking and HTTPS-only, and a "Forget this site" button.
+- **History and bookmarks** — saved on this device, with simple lists, open and remove.
+- **Find in page** (`Ctrl/⌘ F`) and **zoom** (`Ctrl/⌘` +/−/0, or the menu).
+- **Extensions** — in the desktop app, load unpacked Chrome extensions and keep them between restarts. "Open Chrome Web Store" opens the store in a tab.
 
-### Design and features taken from Brave
+## Extensions and the Chrome Web Store
 
-- **Orbit Shields**: a toolbar panel that shows how many trackers and ads were blocked on the current site and this session. The desktop runtime cancels requests to known ad and analytics hosts (see `TRACKER_HOSTS` in `lib/core.js`).
-- **HTTPS only**: typed `http://` addresses upgrade to `https://` before loading (on by default, switch in Shields or Settings).
-- **Trackers are off until you allow them**: camera, microphone, location, notifications and display capture are denied by default in the desktop runtime.
-- **Private tabs**: a private tab is not written to history and is not saved or restored after a restart.
-- **Forget this site**: removes the site from history and, in the desktop app, clears its cookies and storage.
-- **Default private search**: DuckDuckGo is the default engine, with Brave Search, Startpage, Google and Bing in Settings.
+Chrome Web Store does not let other browsers install extensions with its "Add to Chrome" button. Orbit supports Chrome extensions in the Electron runtime by loading an **unpacked extension folder**:
 
-### Design and features taken from Zen Browser
+1. Download the extension folder (or unzip the `.crx` file) somewhere on disk. The folder must contain `manifest.json`.
+2. Open Orbit, click the extensions button, then **Load unpacked extension**.
+3. Pick the folder. Orbit loads it and remembers it for the next start.
 
-- **Vertical tabs sidebar** with an Essentials section for pinned tabs that stay visible in every space.
-- **Spaces**: named, colour-coded workspaces. Each has its own tabs; add and delete spaces from the sidebar or Settings.
-- **Focus mode**: hides the sidebar and side panel for a single, quiet column.
-- **Collapsible sidebar** for compact use.
-- **Command palette** (`Ctrl/⌘ K`) that filters commands, open tabs, bookmarks, history and a web-search fallback as you type, with arrow-key and Enter control.
-- **Five accent themes**: Nebula, Aurora, Solar, Rose and Tide.
-- **Calm dark glass look**: soft aurora blobs, quiet borders and one accent colour per space.
+Electron supports a subset of Chrome extension APIs, and Manifest V3 support is partial, so some store extensions will not work. Each extension runs with the permissions Orbit already denies to pages (camera, microphone, location and notifications are blocked by default).
 
-### Design and features taken from Firefox
+The loader is in `electron/main.cjs` (`loadUnpackedExtension`, `removeExtensionById`, `loadStoredExtensions`); the list is saved to `orbit-extensions.json` in Electron's user data folder.
 
-- **Working History view**: grouped by day, searchable, with one-click open and remove, plus Clear history.
-- **Bookmarks**: star button in the toolbar (`Ctrl/⌘ D`), saved list in the Saved view.
-- **Address bar suggestions**: open tabs and the current entry are suggested; bookmarks, quick links and history appear as you type.
-- **Find in page** (`Ctrl/⌘ F`) with match counts in the desktop app.
-- **Zoom** (`Ctrl/⌘` +/−/0) with the current level shown in the status bar.
-- **Tab search**: palette lists open tabs when you type.
-- **Reopen closed tab** (`Ctrl/⌘ Shift T`), private tab (`Ctrl/⌘ Shift P`), next/previous tab (`Ctrl+Tab` / `Ctrl+Shift+Tab`).
-- **Links that ask for a new window open in a new Orbit tab** instead of replacing the current page.
+## Search engine import
 
-### General improvements
+Settings → **Import search engine**:
 
-- Tabs, spaces, history, bookmarks, quick links, settings and zoom persist in local storage (`orbit:v2`).
-- Home page shows real recent activity and real local-data usage.
-- Quick links can be added and removed in Settings; the "Customize" button jumps there.
-- Real back/forward history in the preview, per-tab loading rings and a loading bar.
-- Quick links and spaces can be created from small in-app dialogs (no browser `prompt`, which Electron does not support).
-- Keyboard focus styles, ARIA roles on tabs, switches and listboxes, and reduced-motion support.
+- Paste an OpenSearch XML address (for example `https://example.com/opensearch.xml`) and press **Fetch engine from XML**. Orbit runs the request from the desktop process (the web preview uses `fetch`, which some sites block with CORS).
+- Or type a name and a search address that contains `%s`, such as `https://example.com/search?q=%s`.
+- The new engine becomes the default right away and appears in the search engine list. Remove it from Settings.
 
-## Controls
-
-- Submit the omnibox to search with the chosen engine or load an HTTP/HTTPS URL.
-- Select `+` in the sidebar to add a tab; click a tab or its `×` to switch and close. Click `◇` to pin a tab to Essentials.
-- Click a space pill to switch space; `＋` creates a new space.
-- Click a quick-launch card to open it in the active tab.
-- Use `Ctrl/⌘ K` for the command palette, `Ctrl/⌘ L` for the address bar, `Ctrl/⌘ F` to find in page, `Ctrl/⌘ B` to toggle the sidebar, `Ctrl/⌘ D` to bookmark, and `Ctrl/⌘ Shift F` for focus mode.
-- The full shortcut list is in Settings.
+The parser is `parseOpenSearch` in `lib/core.js`.
 
 ## Files
 
-- `index.html` — page shell
-- `styles.css` — layout, themes and views
-- `app.js` — state, tabs, spaces, navigation, palette, find, shortcuts and the desktop bridge
-- `views.js` — view markup and rendering helpers (home, page, history, bookmarks, settings, tabs, activity)
-- `panels.js` — shields panel and the small dialogs for spaces, quick links and data clearing
-- `lib/core.js` — pure helpers shared by the UI and Electron main (URL resolution, tracker list, time and byte labels)
-- `electron/main.cjs` — window, isolated views, shields request filter, find, zoom, permissions
+- `index.html` — window shell (tab strip, toolbar, popovers, content)
+- `styles.css` — compact Brave-style dark layout
+- `app.js` — tabs, navigation, views, popovers, dialogs, keyboard shortcuts and the desktop bridge
+- `lib/core.js` — pure helpers shared with Electron main: URL/search resolution, OpenSearch parsing, tracker host list, time and byte labels
+- `electron/main.cjs` — window, isolated page views, shields request filter, find, zoom, popups as new tabs, extension loader, search import
 - `electron/preload.cjs` — safe `window.orbit` bridge
 - `tests/` — runtime contract tests and core unit tests
 
+## Shortcuts
+
+- `Ctrl/⌘ + T` new tab, `Ctrl/⌘ + W` close tab, `Ctrl/⌘ + Shift + T` reopen closed tab, `Ctrl/⌘ + Shift + P` private tab
+- `Ctrl/⌘ + L` or `/` focus the address bar, `Ctrl/⌘ + F` find in page, `Ctrl/⌘ + D` bookmark
+- `Ctrl + Tab` / `Ctrl + Tab` next and previous tab, `Alt + ←/→` back and forward, `F5` or `Ctrl/⌘ + R` reload
+- `Ctrl/⌘` `+`, `−`, `0` zoom in, out and reset; `Esc` closes dialogs, panels and the find bar
+
 ## Notes
 
-- In the UI-only preview, tracker blocking, live page loading and real find-in-page are not active; the controls are saved so the same settings apply when you start the desktop app.
-- The project repositories were not changed. This site only links to and describes them.
+- The web preview shows search and page states and saves data in localStorage (`orbit:v3`). Live pages, tracker blocking, extension loading and OpenSearch import through the desktop process work in Electron.
+- Electron does not support Chrome Web Store "Add to Chrome" installs. Only unpacked extension folders can be loaded.
 
 ## License
 
