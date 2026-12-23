@@ -1,0 +1,91 @@
+
+  function imageData(id) {
+    const item = findItem(id);
+    if (!item || item.kind !== 'image' || !item.image || !item.image.file) return '';
+    const file = path.basename(item.image.file);
+    if (!/^[a-z0-9._-]+$/i.test(file)) return '';
+    try {
+      const buffer = fs.readFileSync(path.join(imagesDir, file));
+      if (buffer.length > MAX_IMAGE_BYTES) return '';
+      const mime = IMAGE_TYPES[item.image.mime] ? item.image.mime : 'image/png';
+      return 'data:' + mime + ';base64,' + buffer.toString('base64');
+    } catch {
+      return '';
+    }
+  }
+
+  function update(id, patch = {}) {
+    const memory = readMemory();
+    const index = memory.items.findIndex(item => item.id === id);
+    if (index < 0) return { ok: false, error: 'That memory item is gone.' };
+    const input = patch && typeof patch === 'object' ? patch : {};
+    let collectionId = typeof input.collectionId === 'string' ? input.collectionId : '';
+    if (collectionId && !memory.collections.some(c => c.id === collectionId)) collectionId = '';
+    const next = memoryCore.updateItem(memory.items[index], {
+      title: input.title,
+      note: input.note,
+      tags: input.tags,
+      collectionId,
+      updatedAt: Date.now(),
+    });
+    memory.items[index] = next;
+    writeMemory(memory);
+    return { ok: true, item: next };
+  }
+
+  function remove(id) {
+    const memory = readMemory();
+    const item = memory.items.find(it => it.id === id);
+    if (!item) return { ok: false, error: 'That memory item is gone.' };
+    if (item.image && item.image.file) {
+      const file = path.basename(item.image.file);
+      if (/^[a-z0-9._-]+$/i.test(file)) {
+        try { fs.rmSync(path.join(imagesDir, file), { force: true }); } catch { /* keep going */ }
+      }
+    }
+    memory.items = memory.items.filter(it => it.id !== id);
+    writeMemory(memory);
+    return { ok: true };
+  }
+
+  function addCollection(name) {
+    const label = memoryCore.normalizeName(name);
+    if (!label) return { ok: false, error: 'Type a collection name first.' };
+    const memory = readMemory();
+    const existing = memory.collections.find(c => c.name.toLowerCase() === label.toLowerCase());
+    if (existing) return { ok: true, collection: existing, existed: true };
+    if (memory.collections.length >= memoryCore.LIMITS.collections) return { ok: false, error: 'Too many collections.' };
+    const collection = { id: newCollectionId(), name: label, createdAt: Date.now() };
+    memory.collections.push(collection);
+    writeMemory(memory);
+    return { ok: true, collection };
+  }
+
+  function removeCollection(id) {
+    const memory = readMemory();
+    const before = memory.collections.length;
+    memory.collections = memory.collections.filter(c => c.id !== id);
+    if (memory.collections.length === before) return { ok: false, error: 'Collection not found.' };
+    memory.items = memory.items.map(item => (item.collectionId === id ? { ...item, collectionId: '' } : item));
+    writeMemory(memory);
+    return { ok: true };
+  }
+
+  function exportData() {
+    const memory = readMemory();
+    const items = memory.items.map(item => {
+      if (item.kind !== 'image' || !item.image) return item;
+      return { ...item, image: { ...item.image, dataUrl: imageData(item.id) } };
+    });
+    return memoryCore.exportMemory({ items, collections: memory.collections });
+  }
+
+  function exportToFile(filePath) {
+    fs.writeFileSync(filePath, JSON.stringify(exportData(), null, 2), { mode: 0o600 });
+    return true;
+  }
+
+  return { list, save, imageData, update, remove, addCollection, removeCollection, exportData, exportToFile };
+}
+
+module.exports = { createMemory, MAX_IMAGE_BYTES, IMAGE_TYPES };
