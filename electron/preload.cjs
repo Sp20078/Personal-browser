@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('orbit', {
   listExtensions: () => invoke('orbit:extensions-list'),
   loadExtension: () => invoke('orbit:extensions-load'),
   removeExtension: (id) => invoke('orbit:extensions-remove', { id }),
+  reloadExtension: (id) => invoke('orbit:extensions-reload', { id }),
   onState: (callback) => on('orbit:state', callback),
   onFindResult: (callback) => on('orbit:find-result', callback),
   onShield: (callback) => on('orbit:shield', callback),
