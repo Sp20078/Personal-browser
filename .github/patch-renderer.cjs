@@ -17,9 +17,5 @@ edit('app.js', [
   ["const ACTIONS = {\n  'new-tab': () => { closePopover(); addTab(); },", "const ACTIONS = {\n  'new-tab': () => { closePopover(); addTab(); },\n  'toggle-assistant': () => toggleAssistant(),"],
   ['applyAccent();\ninitEvents();\nif (desktopRuntime) initDesktop();\nselectTab(app.activeTabId);', 'applyAccent();\ninitEvents();\nif (desktopRuntime) initDesktop();\ninitAssistant();\nselectTab(app.activeTabId);'],
 ]);
-edit('tests/renderer-order.test.cjs', [
-  ["assert.equal(tags.length, 4, 'index.html should have exactly four script tags');", "assert.equal(tags.length, 5, 'index.html should have exactly five script tags');"],
-  ["assert.deepEqual(sources, ['lib/core.js', 'ui.js', 'bridge.js', 'app.js']);", "assert.deepEqual(sources, ['lib/core.js', 'ui.js', 'bridge.js', 'lib/assistant-ui.js', 'app.js']);"],
-]);
 fs.appendFileSync('extras.css', '\n' + fs.readFileSync('.github/parts/extras-ai.txt', 'utf8'));
 console.log('renderer patch ok');
