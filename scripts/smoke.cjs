@@ -32,6 +32,7 @@ const timer = setTimeout(() => finish(1, 'Smoke check timed out after 90 s'), 90
 child.stdout.on('data', (chunk) => {
   const text = String(chunk);
   out += text;
+  process.stdout.write(text);
   if (out.includes('SMOKE_OK')) finish(0);
   else if (out.includes('SMOKE_FAIL')) finish(1, text.trim());
 });
