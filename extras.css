@@ -1,0 +1,27 @@
+/* Orbit extras: start page wallpapers and the new tab / home buttons. Loaded after styles.css. */
+
+/* New tab plus buttons: clearer and easier to see. */
+.new-tab{background:rgba(255,255,255,.06);border:1px solid var(--line-soft);color:var(--text);font-size:20px;font-weight:500}
+.new-tab:hover{background:var(--accent-soft);border-color:var(--accent);color:var(--text)}
+.nav-buttons #newTabButton{font-size:18px}
+.nav-buttons #newTabButton:hover{background:var(--accent-soft);color:var(--accent)}
+
+/* Start page wallpapers. Each one is pure CSS, so it works offline. */
+.wp-aurora{background-color:#0a1020;background-image:radial-gradient(900px 560px at 12% 8%,rgba(45,212,191,.42),transparent 62%),radial-gradient(760px 520px at 88% 16%,rgba(139,124,246,.46),transparent 64%),radial-gradient(760px 520px at 55% 108%,rgba(74,222,128,.26),transparent 62%),linear-gradient(160deg,#0a1020,#111b31 55%,#0a0f19)}
+.wp-midnight{background-color:#050916;background-image:radial-gradient(2px 2px at 14% 22%,rgba(255,255,255,.75),transparent 100%),radial-gradient(1.5px 1.5px at 32% 12%,rgba(255,255,255,.6),transparent 100%),radial-gradient(1.5px 1.5px at 48% 26%,rgba(255,255,255,.7),transparent 100%),radial-gradient(2px 2px at 63% 9%,rgba(255,255,255,.55),transparent 100%),radial-gradient(1.5px 1.5px at 76% 30%,rgba(255,255,255,.7),transparent 100%),radial-gradient(2px 2px at 88% 16%,rgba(255,255,255,.6),transparent 100%),radial-gradient(1.5px 1.5px at 24% 44%,rgba(255,255,255,.45),transparent 100%),radial-gradient(2px 2px at 82% 48%,rgba(255,255,255,.45),transparent 100%),radial-gradient(720px 460px at 78% 82%,rgba(96,165,250,.3),transparent 64%),radial-gradient(620px 420px at 12% 92%,rgba(139,124,246,.22),transparent 62%),linear-gradient(170deg,#050916,#0b142b 58%,#060a17)}
+.wp-sunset{background-color:#1a1030;background-image:radial-gradient(340px 340px at 72% 76%,rgba(255,196,120,.6),transparent 66%),radial-gradient(760px 520px at 18% 12%,rgba(168,85,247,.38),transparent 62%),linear-gradient(180deg,#1b1236 0%,#3b1e52 34%,#8a2f4c 66%,#e0723f 100%)}
+.wp-ocean{background-color:#04121f;background-image:radial-gradient(860px 600px at 18% 12%,rgba(56,189,248,.4),transparent 62%),radial-gradient(900px 620px at 86% 88%,rgba(14,116,144,.62),transparent 64%),repeating-linear-gradient(175deg,rgba(255,255,255,.035) 0 2px,transparent 2px 46px),linear-gradient(160deg,#04121f,#07202f 55%,#06131d)}
+.wp-forest{background-color:#07140d;background-image:radial-gradient(720px 520px at 24% 18%,rgba(34,197,94,.34),transparent 62%),radial-gradient(820px 600px at 82% 86%,rgba(20,83,45,.66),transparent 64%),radial-gradient(520px 380px at 60% 10%,rgba(163,230,53,.16),transparent 62%),linear-gradient(165deg,#07140d,#0c2216 55%,#07110c)}
+.wp-ember{background-color:#170d10;background-image:radial-gradient(720px 480px at 78% 16%,rgba(251,125,58,.42),transparent 62%),radial-gradient(720px 540px at 14% 90%,rgba(244,63,94,.36),transparent 64%),radial-gradient(420px 300px at 52% 100%,rgba(250,204,21,.2),transparent 62%),linear-gradient(160deg,#170d10,#2a1412 55%,#120b0c)}
+.wp-violet{background-color:#120c22;background-image:radial-gradient(780px 540px at 20% 16%,rgba(168,85,247,.4),transparent 62%),radial-gradient(720px 500px at 84% 80%,rgba(244,114,182,.32),transparent 64%),radial-gradient(520px 380px at 60% 8%,rgba(96,165,250,.18),transparent 62%),linear-gradient(160deg,#120c22,#1e1336 55%,#0d0a17)}
+.wp-slate{background-color:#12151c;background-image:radial-gradient(820px 520px at 72% 8%,rgba(148,163,184,.24),transparent 62%),radial-gradient(640px 480px at 12% 95%,rgba(100,116,139,.2),transparent 62%),linear-gradient(160deg,#151922,#1b202b 55%,#101319)}
+.wp-none{background-color:var(--bg);background-image:none}
+
+/* Wallpaper picker in Settings */
+.wp-block{margin-top:14px;display:flex;flex-direction:column;gap:8px}
+.wp-label{font-size:11px;color:var(--muted)}
+.wp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:8px}
+.wp-swatch{display:flex;flex-direction:column;gap:6px;padding:6px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:11px;color:var(--muted);text-align:left}
+.wp-swatch:hover{border-color:var(--accent);color:var(--text)}
+.wp-swatch.active{border-color:var(--accent);color:var(--text);box-shadow:0 0 0 2px var(--accent-soft)}
+.wp-preview{display:block;height:56px;border-radius:7px;border:1px solid var(--line-soft);background-size:cover;background-position:center}

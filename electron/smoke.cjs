@@ -29,6 +29,34 @@ async function run({ app, win, session }) {
     await js('window.orbit.setShields(true)');
     check('tab 1 activates', (await js('window.orbit.activate(1)')) === true);
 
+    const look = await js(`(() => {
+      const before = document.getElementById('mainContent').className;
+      ACTIONS['set-wallpaper']({ id: 'ocean' });
+      const after = document.getElementById('mainContent').className;
+      const saved = JSON.parse(localStorage.getItem('orbit:v3') || '{}');
+      const picked = document.querySelector('.wp-swatch[data-id="ocean"]');
+      ACTIONS['set-wallpaper']({ id: 'aurora' });
+      return { before, after, saved: saved.settings && saved.settings.wallpaper, picked: Boolean(picked) };
+    })()`);
+    check('wallpaper applies to the start page', look.before.includes('wp-') && look.after.includes('wp-ocean') && look.saved === 'ocean', JSON.stringify(look));
+
+    const nav = await js(`(() => {
+      document.getElementById('menuButton').click();
+      document.querySelector('[data-action="show-view"][data-view="settings"]').click();
+      const swatches = document.querySelectorAll('.wp-swatch').length;
+      const start = app.tabs.length;
+      document.getElementById('newTabButton').click();
+      const afterPlus = app.tabs.length;
+      const plusTab = app.activeTabId;
+      const home = document.getElementById('mainContent').classList.contains('newtab');
+      document.getElementById('homeButton').click();
+      const homeView = app.view === 'newtab' && document.getElementById('mainContent').className.includes('wp-');
+      return { swatches, start, afterPlus, plusTab, home, homeView };
+    })()`);
+    check('settings shows the wallpaper picker', nav.swatches >= 6, JSON.stringify(nav));
+    check('plus button opens a new tab', nav.afterPlus === nav.start + 1 && nav.plusTab !== 1, JSON.stringify(nav));
+    check('home button returns to the start page', nav.homeView, JSON.stringify(nav));
+
     const extDir = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-smoke-ext-'));
     fs.writeFileSync(path.join(extDir, 'manifest.json'), JSON.stringify({
       manifest_version: 3,
