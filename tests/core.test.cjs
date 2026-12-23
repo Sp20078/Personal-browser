@@ -100,7 +100,23 @@ test('desktop runtime handles search import, extensions, shields, find and zoom'
   for (const token of ['parseOpenSearch', 'orbit:import-search', 'loadExtension', 'removeExtension', 'getAllExtensions', 'orbit-extensions.json', 'onBeforeRequest', 'isTrackerHost', 'Menu.setApplicationMenu(null)', 'findInPage', 'setZoomFactor', 'clearStorageData', "sendToUI('orbit:open-url'"]) {
     assert.ok(main.includes(token), `main.cjs should include ${token}`);
   }
-  for (const fn of ['importSearch', 'listExtensions', 'loadExtension', 'removeExtension', 'findInPage', 'stopFind', 'setZoom', 'forgetSite', 'clearData', 'setShields', 'getShields', 'onFindResult', 'onShield', 'onOpenUrl']) {
+  for (const token of ['initAutoUpdate', 'orbit:extensions-reload', 'reloadExtensionById']) {
+    assert.ok(main.includes(token), `main.cjs should include ${token}`);
+  }
+  for (const fn of ['importSearch', 'listExtensions', 'loadExtension', 'removeExtension', 'reloadExtension', 'findInPage', 'stopFind', 'setZoom', 'forgetSite', 'clearData', 'setShields', 'getShields', 'onFindResult', 'onShield', 'onOpenUrl']) {
     assert.match(preload, new RegExp(`${fn}:`), `preload should expose ${fn}`);
   }
+});
+
+test('auto-update and smoke check stay wired into the build', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  assert.match(pkg.dependencies['electron-updater'], /^\^?\d+\./);
+  assert.deepEqual(pkg.build.publish, [{ provider: 'github', owner: 'Sp20078', repo: 'Personal-browser' }]);
+  assert.equal(pkg.scripts.smoke, 'node scripts/smoke.cjs');
+  const updater = fs.readFileSync(path.join(root, 'electron', 'updater.cjs'), 'utf8');
+  assert.match(updater, /app\.isPackaged/);
+  assert.match(updater, /PORTABLE_EXECUTABLE_DIR/);
+  assert.match(updater, /quitAndInstall/);
+  assert.ok(fs.existsSync(path.join(root, 'scripts', 'smoke.cjs')));
+  assert.ok(fs.existsSync(path.join(root, 'electron', 'smoke.cjs')));
 });
