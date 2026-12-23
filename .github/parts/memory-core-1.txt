@@ -1,0 +1,153 @@
+/* Orbit memory helpers. Shared by the UI (as window.OrbitMemory), Electron main and tests. */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.OrbitMemory = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const KINDS = ['page', 'selection', 'image', 'note'];
+  const LIMITS = {
+    title: 200,
+    text: 20000,
+    selection: 8000,
+    note: 4000,
+    tags: 12,
+    tagLength: 24,
+    collections: 60,
+    collectionName: 40,
+    items: 2000,
+    snippet: 220,
+  };
+
+  function oneLine(value, max) {
+    return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max);
+  }
+
+  function cleanText(value, max) {
+    return String(value == null ? '' : value)
+      .replace(/\r\n/g, '\n')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/ +\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+      .slice(0, max);
+  }
+
+  function safeUrl(value) {
+    const text = String(value || '').trim();
+    if (!text) return '';
+    try {
+      const url = new URL(text);
+      return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : '';
+    } catch {
+      return '';
+    }
+  }
+
+  function normalizeTags(input) {
+    const list = Array.isArray(input) ? input : String(input == null ? '' : input).split(',');
+    const seen = new Set();
+    const out = [];
+    for (const raw of list) {
+      const tag = oneLine(String(raw || '').trim().replace(/^#+/, ''), LIMITS.tagLength);
+      if (!tag) continue;
+      const key = tag.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(tag);
+      if (out.length >= LIMITS.tags) break;
+    }
+    return out;
+  }
+
+  function normalizeName(value, max) {
+    return oneLine(value, max || LIMITS.collectionName);
+  }
+
+  function snippet(text, max) {
+    const limit = max || LIMITS.snippet;
+    const clean = oneLine(text, limit + 20);
+    if (clean.length <= limit) return clean;
+    const cut = clean.slice(0, limit);
+    const at = cut.lastIndexOf(' ');
+    return (at > limit * 0.6 ? cut.slice(0, at) : cut).trimEnd() + '…';
+  }
+
+  function newId(prefix, now, random) {
+    const roll = typeof random === 'function' ? random() : Math.random();
+    const part = Math.floor(roll * 36 ** 4).toString(36).padStart(4, '0');
+    return prefix + (Number.isFinite(now) ? now : Date.now()).toString(36) + part;
+  }
+
+  function createItem(fields, options) {
+    const input = fields && typeof fields === 'object' ? fields : {};
+    const opts = options && typeof options === 'object' ? options : {};
+    const now = Number.isFinite(opts.now) ? opts.now : Date.now();
+    const kind = KINDS.includes(input.kind) ? input.kind : 'note';
+    const url = safeUrl(input.url);
+    const maxText = kind === 'page' ? LIMITS.text : (kind === 'note' ? LIMITS.note : LIMITS.selection);
+    const text = cleanText(input.text, maxText);
+    if (!text && kind !== 'image') {
+      return { ok: false, error: kind === 'note' ? 'Write something first.' : 'There is no text to save.' };
+    }
+    if (kind === 'image' && !input.image) return { ok: false, error: 'There is no image to save.' };
+    const title = oneLine(input.title, LIMITS.title) || oneLine(text, 80) || (kind === 'image' ? 'Saved image' : '') || url || 'Untitled';
+    const item = {
+      id: typeof input.id === 'string' && input.id ? input.id.slice(0, 64) : newId('mem', now, opts.random),
+      kind,
+      title,
+      url,
+      text,
+      note: cleanText(input.note, LIMITS.note),
+      tags: normalizeTags(input.tags),
+      collectionId: typeof input.collectionId === 'string' ? input.collectionId.slice(0, 64) : '',
+      image: kind === 'image' ? input.image : null,
+      createdAt: Number.isFinite(input.createdAt) ? input.createdAt : now,
+      updatedAt: now,
+    };
+    return { ok: true, item };
+  }
+
+  function updateItem(item, patch) {
+    const input = patch && typeof patch === 'object' ? patch : {};
+    const now = Number.isFinite(input.updatedAt) ? input.updatedAt : Date.now();
+    const next = { ...item };
+    if (input.title !== undefined) next.title = oneLine(input.title, LIMITS.title) || item.title;
+    if (input.note !== undefined) next.note = cleanText(input.note, LIMITS.note);
+    if (input.tags !== undefined) next.tags = normalizeTags(input.tags);
+    if (input.collectionId !== undefined) next.collectionId = typeof input.collectionId === 'string' ? input.collectionId.slice(0, 64) : '';
+    next.updatedAt = now;
+    return next;
+  }
+
+  function tokenize(query) {
+    return String(query || '')
+      .toLowerCase()
+      .split(/[^a-z0-9\u00c0-\uffff_-]+/)
+      .filter(Boolean)
+      .slice(0, 8);
+  }
+
+  function scoreItem(item, tokens) {
+    const title = String(item.title || '').toLowerCase();
+    const tags = (Array.isArray(item.tags) ? item.tags : []).map(t => String(t).toLowerCase());
+    const note = String(item.note || '').toLowerCase();
+    const text = String(item.text || '').toLowerCase();
+    const url = String(item.url || '').toLowerCase();
+    let score = 0;
+    for (const token of tokens) {
+      const inTitle = title.includes(token);
+      const inTag = tags.some(t => t === token || t.includes(token));
+      const inNote = note.includes(token);
+      const inUrl = url.includes(token);
+      const textHits = text ? text.split(token).length - 1 : 0;
+      if (!inTitle && !inTag && !inNote && !inUrl && textHits === 0) return 0;
+      if (inTitle) score += 6;
+      if (inTag) score += 5;
+      if (inNote) score += 3;
+      if (inUrl) score += 2;
+      if (textHits > 0) score += Math.min(textHits, 4);
+    }
+    return score;
+  }
