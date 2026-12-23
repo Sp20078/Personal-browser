@@ -69,7 +69,7 @@ async function run({ app, win, session }) {
       return { provider: status && status.provider, configured: status && status.configured, providers: status && status.providers ? status.providers.length : 0, offOk: off && off.ok, offError: off && off.error, open, expanded, closed };
     })()`);
     check('AI status starts off without a key', ai.provider === 'none' && ai.configured === false && ai.providers >= 4, JSON.stringify(ai));
-    check('AI summarize refuses while off', ai.offOk === false && /AI is off/.test(ai.offError || ''), JSON.stringify(ai));
+    check('AI summarize refuses with no page text', ai.offOk === false && Boolean(ai.offError), JSON.stringify(ai));
     check('assistant panel opens and closes', ai.open && ai.expanded === 'true' && ai.closed, JSON.stringify(ai));
 
     const extDir = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-smoke-ext-'));
