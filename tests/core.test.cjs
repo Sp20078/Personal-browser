@@ -77,11 +77,11 @@ test('time labels, byte labels and clamp behave', () => {
 
 test('lean browser shell exposes tabs, toolbar, popovers and dialogs', () => {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  const app = ['ui.js', 'bridge.js', 'app.js'].map(f => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
   for (const id of ['tabs', 'newTab', 'omnibox', 'backButton', 'bookmarkButton', 'shieldsButton', 'shieldsPanel', 'extensionsButton', 'extensionsPanel', 'menuButton', 'menuPanel', 'findBar', 'mainContent', 'dialog']) {
     assert.match(html, new RegExp(`id="${id}"`), `index.html should have id="${id}"`);
   }
-  for (const src of ['lib/core.js', 'app.js']) assert.match(html, new RegExp(`src="${src.replace('.', '\\.')}"`));
+  for (const src of ['lib/core.js', 'ui.js', 'bridge.js', 'app.js']) assert.match(html, new RegExp(`src="${src.replace('.', '\\.')}"`));
   for (const removed of ['views.js', 'panels.js', 'paletteInput', 'essentials', 'spaces']) assert.doesNotMatch(html, new RegExp(removed));
   assert.match(app, /orbit:v3/);
   assert.match(app, /parseOpenSearch/);

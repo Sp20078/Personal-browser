@@ -59,7 +59,9 @@ The parser is `parseOpenSearch` in `lib/core.js`.
 
 - `index.html` — window shell (tab strip, toolbar, popovers, content)
 - `styles.css` — compact Brave-style dark layout
-- `app.js` — tabs, navigation, views, popovers, dialogs, keyboard shortcuts and the desktop bridge
+- `app.js` — state, tabs, navigation, keyboard shortcuts and start
+- `ui.js` — view markup, popovers and toolbar/chrome updates
+- `bridge.js` — dialogs, find in page, zoom and the Electron bridge
 - `lib/core.js` — pure helpers shared with Electron main: URL/search resolution, OpenSearch parsing, tracker host list, time and byte labels
 - `electron/main.cjs` — window, isolated page views, shields request filter, find, zoom, popups as new tabs, extension loader, search import
 - `electron/preload.cjs` — safe `window.orbit` bridge
@@ -69,7 +71,7 @@ The parser is `parseOpenSearch` in `lib/core.js`.
 
 - `Ctrl/⌘ + T` new tab, `Ctrl/⌘ + W` close tab, `Ctrl/⌘ + Shift + T` reopen closed tab, `Ctrl/⌘ + Shift + P` private tab
 - `Ctrl/⌘ + L` or `/` focus the address bar, `Ctrl/⌘ + F` find in page, `Ctrl/⌘ + D` bookmark
-- `Ctrl + Tab` / `Ctrl + Tab` next and previous tab, `Alt + ←/→` back and forward, `F5` or `Ctrl/⌘ + R` reload
+- `Ctrl + Tab` / `Ctrl + Shift + Tab` next and previous tab, `Alt + ←/→` back and forward, `F5` or `Ctrl/⌘ + R` reload
 - `Ctrl/⌘` `+`, `−`, `0` zoom in, out and reset; `Esc` closes dialogs, panels and the find bar
 
 ## Notes
