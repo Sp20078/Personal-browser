@@ -133,6 +133,10 @@ function settingsMarkup() {
     </section>
     <section class="section"><h2>Appearance</h2>
       <div class="theme-row">${ACCENTS.map(a => `<button class="theme-chip${a.id === set.accent ? ' active' : ''}" type="button" data-action="set-accent" data-id="${a.id}" aria-pressed="${a.id === set.accent}"><i style="--c:${a.accent}"></i>${esc(a.name)}</button>`).join('')}</div>
+      <div class="wp-block">
+        <span class="wp-label">Start page wallpaper</span>
+        <div class="wp-grid">${WALLPAPERS.map(w => `<button class="wp-swatch${w.id === (set.wallpaper || 'none') ? ' active' : ''}" type="button" data-action="set-wallpaper" data-id="${esc(w.id)}" aria-pressed="${w.id === (set.wallpaper || 'none')}" title="${esc(w.name)}"><span class="wp-preview wp-${esc(w.id)}" aria-hidden="true"></span><span>${esc(w.name)}</span></button>`).join('')}</div>
+      </div>
     </section>
     <section class="section"><h2>Privacy &amp; shields</h2>
       ${switchRow('toggle-shields', set.shields, 'Block trackers & ads', 'Cancel requests to known ad and analytics hosts (desktop app).')}
@@ -164,7 +168,7 @@ function renderMain() {
   else if (app.view === 'history') { main.className = 'page view'; main.innerHTML = historyMarkup(); }
   else if (app.view === 'bookmarks') { main.className = 'page view'; main.innerHTML = bookmarksMarkup(); }
   else if (app.view === 'settings') { main.className = 'page view'; main.innerHTML = settingsMarkup(); }
-  else { main.className = 'page newtab'; main.innerHTML = newTabMarkup(); }
+  else { main.className = 'page newtab wp-' + (app.settings.wallpaper || 'none'); main.innerHTML = newTabMarkup(); }
 }
 
 function updateChrome() {

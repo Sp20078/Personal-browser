@@ -84,6 +84,8 @@ xvfb-run -a npm run smoke           # headless Linux (what CI runs)
 - **Find in page** (`Ctrl/⌘ F`) and **zoom** (`Ctrl/⌘` +/−/0, or the menu).
 - **Extensions** — in the desktop app, load unpacked Chrome extensions, reload them after you edit the folder, and keep them between restarts. "Open Chrome Web Store" opens the store in a tab.
 - **Auto-update** — the Windows installer and the Linux AppImage update from GitHub Releases.
+- **New tab and home buttons** — the plus button in the tab strip or the toolbar opens a new tab. The home button returns to the Orbit start page in the current tab.
+- **Wallpapers** — the start page has nine built-in wallpapers (Aurora, Midnight, Sunset, Ocean, Forest, Ember, Violet haze, Slate and None). Pick one in Settings → Appearance. They are pure CSS, so they work offline.
 
 ## Extensions and the Chrome Web Store
 
@@ -136,6 +138,7 @@ The `windows` job in `.github/workflows/release.yml` passes these secrets to ele
 
 - `index.html` — window shell (tab strip, toolbar, popovers, content)
 - `styles.css` — compact Brave-style dark layout
+- `extras.css` — start page wallpapers and the plus / home button styles
 - `app.js` — state, tabs, navigation, keyboard shortcuts and start
 - `ui.js` — view markup, popovers and toolbar/chrome updates
 - `bridge.js` — dialogs, find in page, zoom and the Electron bridge

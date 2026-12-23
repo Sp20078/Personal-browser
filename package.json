@@ -32,6 +32,7 @@
     "files": [
       "index.html",
       "styles.css",
+      "extras.css",
       "app.js",
       "ui.js",
       "bridge.js",

@@ -20,6 +20,17 @@ const ACCENTS = [
   { id: 'blue', name: 'Blue', accent: '#60a5fa', soft: 'rgba(96,165,250,.16)', glow: 'rgba(96,165,250,.34)' },
 ];
 const FAV_COLORS = ['#8b7cf6', '#2dd4bf', '#fb923c', '#f472b6', '#60a5fa', '#facc15'];
+const WALLPAPERS = [
+  { id: 'aurora', name: 'Aurora' },
+  { id: 'midnight', name: 'Midnight' },
+  { id: 'sunset', name: 'Sunset' },
+  { id: 'ocean', name: 'Ocean' },
+  { id: 'forest', name: 'Forest' },
+  { id: 'ember', name: 'Ember' },
+  { id: 'violet', name: 'Violet haze' },
+  { id: 'slate', name: 'Slate' },
+  { id: 'none', name: 'None' },
+];
 const DEFAULT_QUICK = [
   { id: 'q1', title: 'GitHub', url: 'https://github.com' },
   { id: 'q2', title: 'YouTube', url: 'https://www.youtube.com' },
@@ -34,7 +45,7 @@ const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&a
 /* ---------- state ---------- */
 function freshState() {
   return {
-    settings: { engine: 'duckduckgo', accent: 'violet', shields: true, httpsOnly: true },
+    settings: { engine: 'duckduckgo', accent: 'violet', shields: true, httpsOnly: true, wallpaper: 'aurora' },
     customEngines: [],
     quickLinks: DEFAULT_QUICK.map(l => ({ ...l })),
     history: [], bookmarks: [],
@@ -54,6 +65,7 @@ function loadSaved() {
     .map(e => ({ id: e.id, name: e.name.slice(0, 32), template: e.template }));
   if (!BUILTIN_ENGINES[s.settings.engine] && !s.customEngines.some(e => e.id === s.settings.engine)) s.settings.engine = 'duckduckgo';
   if (!ACCENTS.some(a => a.id === s.settings.accent)) s.settings.accent = 'violet';
+  if (!WALLPAPERS.some(w => w.id === s.settings.wallpaper)) s.settings.wallpaper = 'aurora';
   s.settings.shields = s.settings.shields !== false;
   s.settings.httpsOnly = s.settings.httpsOnly !== false;
   s.quickLinks = Array.isArray(raw.quickLinks) && raw.quickLinks.length
@@ -433,6 +445,7 @@ const ACTIONS = {
   'show-view': d => { closePopover(); showView(d.view); },
   'new-private': () => { closePopover(); addTab({ isPrivate: true, title: 'New private tab', silent: true }); },
   'set-accent': d => { const a = ACCENTS.find(x => x.id === d.id); if (!a) return; app.settings.accent = a.id; applyAccent(); render(); toast(`${a.name} theme`); },
+  'set-wallpaper': d => { const w = WALLPAPERS.find(x => x.id === d.id); if (!w) return; app.settings.wallpaper = w.id; render(); toast(`Wallpaper: ${w.name}`); },
   'toggle-shields': () => { app.settings.shields = !app.settings.shields; if (desktopRuntime) window.orbit.setShields(app.settings.shields).catch(() => {}); render(); toast(app.settings.shields ? 'Shields are up' : 'Shields are off'); },
   'toggle-https': () => { app.settings.httpsOnly = !app.settings.httpsOnly; render(); toast(app.settings.httpsOnly ? 'HTTPS only is on' : 'HTTPS only is off'); },
   'forget-site': d => {
