@@ -4,10 +4,37 @@ Orbit is a small personal browser. It has a compact, Brave-style window: a horiz
 
 ## Install Orbit
 
-Grab a ready build from the [Releases](https://github.com/Sp20078/Personal-browser/releases) page:
+Grab a ready build from the [Releases](https://github.com/Sp20078/Personal-browser/releases) page (current version: **2.2.0**):
 
-- **Windows** — run `Orbit-Setup-2.1.0-x64.exe` to install Orbit with a Start menu and desktop shortcut. `Orbit-2.1.0-win-x64.exe` is a portable copy that runs without installing. The builds are not code-signed, so Windows SmartScreen may ask you to confirm.
-- **Linux** — download `Orbit-2.1.0-linux-x86_64.AppImage`, make it executable (`chmod +x Orbit-2.1.0-linux-x86_64.AppImage`), then run it. If FUSE is missing, start it with `./Orbit-2.1.0-linux-x86_64.AppImage --appimage-extract-and-run`.
+| System | File | Notes |
+| --- | --- | --- |
+| Windows, installer | `Orbit-Setup-2.2.0-x64.exe` | Adds Start menu and desktop shortcuts. Updates itself. |
+| Windows, portable | `Orbit-2.2.0-win-x64.exe` | Runs without installing. Does not update itself. |
+| Linux | `Orbit-2.2.0-linux-x86_64.AppImage` | Run `chmod +x Orbit-2.2.0-linux-x86_64.AppImage`, then start it. Updates itself. |
+
+- If FUSE is missing on Linux, start the AppImage with `./Orbit-2.2.0-linux-x86_64.AppImage --appimage-extract-and-run`.
+- The builds are not code-signed yet. Windows SmartScreen may ask you to confirm. See [Code signing](#code-signing).
+- Each release has a `SHA256SUMS.txt` file with the SHA-256 checksum of every `.exe` and `.AppImage` file.
+
+Check a download before you run it:
+
+```bash
+# Linux (put SHA256SUMS.txt in the same folder)
+sha256sum -c SHA256SUMS.txt
+```
+
+```powershell
+# Windows PowerShell: compare the output with the line in SHA256SUMS.txt
+Get-FileHash .\Orbit-Setup-2.2.0-x64.exe -Algorithm SHA256
+```
+
+## Auto-update
+
+The Windows installer and the Linux AppImage check GitHub Releases for a new version about 4 seconds after start. When a new version is ready, Orbit downloads it in the background, then asks you to restart. On "Restart now" it installs the update and starts again. Updates need a release with `latest.yml` (Windows) or `latest-linux.yml` (Linux) attached. The build workflow attaches these files when a `v*` tag is pushed.
+
+The portable Windows `.exe` cannot update itself. Download the new file by hand.
+
+## Build the installers
 
 The installers are made by electron-builder. To build them yourself:
 
@@ -17,7 +44,7 @@ npm run dist:linux   # AppImage in dist/
 npm run dist:win     # NSIS installer and portable .exe in dist/ (needs Wine on Linux)
 ```
 
-Pushing a tag like `v2.1.0` runs the `Build installers` GitHub Actions workflow, which builds both files and attaches them to the release.
+Pushing a tag like `v2.2.0` runs the `Build installers` GitHub Actions workflow. The workflow runs the unit tests (`test` job), opens Orbit on a virtual display for the GUI smoke check (`smoke` job), builds the Linux and Windows files, and attaches the installers, update files (`latest.yml`, `latest-linux.yml`), blockmap and `SHA256SUMS.txt` to the release.
 
 ## Run locally
 
@@ -39,6 +66,13 @@ python3 -m http.server 8080
 npm test
 ```
 
+GUI smoke check: it starts Electron, loads the window, checks the preload bridge and the shields channel, then loads, reloads and removes a temporary unpacked extension.
+
+```bash
+npm run smoke                       # needs a display
+xvfb-run -a npm run smoke           # headless Linux (what CI runs)
+```
+
 ## Features
 
 - **Tabs** — horizontal tab strip with favicons, close buttons, a loading spinner, reopen closed tab and a private tab that is not saved to history.
@@ -48,7 +82,8 @@ npm test
 - **Orbit Shields** — shows blocked trackers and ads per site and this session, with switches for tracker blocking and HTTPS-only, and a "Forget this site" button.
 - **History and bookmarks** — saved on this device, with simple lists, open and remove.
 - **Find in page** (`Ctrl/⌘ F`) and **zoom** (`Ctrl/⌘` +/−/0, or the menu).
-- **Extensions** — in the desktop app, load unpacked Chrome extensions and keep them between restarts. "Open Chrome Web Store" opens the store in a tab.
+- **Extensions** — in the desktop app, load unpacked Chrome extensions, reload them after you edit the folder, and keep them between restarts. "Open Chrome Web Store" opens the store in a tab.
+- **Auto-update** — the Windows installer and the Linux AppImage update from GitHub Releases.
 
 ## Extensions and the Chrome Web Store
 
@@ -57,10 +92,26 @@ Chrome Web Store does not let other browsers install extensions with its "Add to
 1. Download the extension folder (or unzip the `.crx` file) somewhere on disk. The folder must contain `manifest.json`.
 2. Open Orbit, click the extensions button, then **Load unpacked extension**.
 3. Pick the folder. Orbit loads it and remembers it for the next start.
+4. After you change files in the folder, click ↻ on the extension to load it again. Click × to remove it.
 
-Electron supports a subset of Chrome extension APIs, and Manifest V3 support is partial, so some store extensions will not work. Each extension runs with the permissions Orbit already denies to pages (camera, microphone, location and notifications are blocked by default).
+### What works and what does not
 
-The loader is in `electron/main.cjs` (`loadUnpackedExtension`, `removeExtensionById`, `loadStoredExtensions`); the list is saved to `orbit-extensions.json` in Electron's user data folder.
+Electron supports a part of the Chrome extension APIs. Orbit cannot make a Chrome-only extension work. Current limits (see the [Electron extension docs](https://electronjs.org/docs/latest/api/extensions)):
+
+| Feature | Status in Orbit |
+| --- | --- |
+| Load an unpacked folder (`.crx` files do not load) | Works |
+| Remember, list, reload, remove loaded extensions | Works |
+| Manifest V3 | Partial — Electron supports a subset of MV3 APIs |
+| `content_scripts`, `host_permissions`, `chrome.scripting`, `chrome.runtime`, `chrome.storage`, `chrome.tabs`, `chrome.webRequest` | Supported with limits listed in the Electron docs |
+| `chrome.action` toolbar button and popup | Not supported — Orbit has no extension toolbar |
+| Chrome Web Store "Add to Chrome" install | Not supported by Electron |
+| Camera, microphone, location, notifications, display capture | Denied by default for all pages and extensions |
+| Extension sync across devices | No — extensions and `chrome.storage.sync` stay on one device |
+
+Each extension runs with the permissions Orbit already denies to pages. Some store extensions will not load or will work only in part.
+
+The loader is in `electron/main.cjs` (`loadUnpackedExtension`, `loadStoredExtensions`, `reloadExtensionById`, `removeExtensionById`); the list is saved to `orbit-extensions.json` in Electron's user data folder.
 
 ## Search engine import
 
@@ -72,6 +123,15 @@ Settings → **Import search engine**:
 
 The parser is `parseOpenSearch` in `lib/core.js`.
 
+## Code signing
+
+The Windows and Linux builds are not code-signed yet. To sign the Windows installer (the NSIS setup file and the portable `.exe`), add two repository secrets to `Sp20078/Personal-browser`:
+
+- `WINDOWS_CSC_LINK` — your code-signing certificate (`.pfx`/`.p12`) as base64 text, or a URL to it.
+- `WINDOWS_CSC_KEY_PASSWORD` — the password for that certificate.
+
+The `windows` job in `.github/workflows/release.yml` passes these secrets to electron-builder. When both are set, electron-builder signs the files with `signtool`. When they are empty, the job builds unsigned files as before. A certificate comes from a certificate authority, or from a free program for open-source projects such as SignPath Foundation. Linux AppImage files are not code-signed; use `SHA256SUMS.txt` to check them.
+
 ## Files
 
 - `index.html` — window shell (tab strip, toolbar, popovers, content)
@@ -82,9 +142,9 @@ The parser is `parseOpenSearch` in `lib/core.js`.
 - `lib/core.js` — pure helpers shared with Electron main: URL/search resolution, OpenSearch parsing, tracker host list, time and byte labels
 - `electron/main.cjs` — window, isolated page views, shields request filter, find, zoom, popups as new tabs, extension loader, search import
 - `electron/preload.cjs` — safe `window.orbit` bridge
-- `build/` — app icon used by the installers
-- `.github/workflows/release.yml` — builds the Windows and Linux installers on a tag
-- `tests/` — runtime contract tests and core unit tests
+- `electron/updater.cjs` — checks GitHub Releases and asks to restart after an update downloads
+- `electron/smoke.cjs`, `scripts/smoke.cjs` — GUI smoke check (`npm run smoke`)
+- `tests/` — runtime contract tests, core unit tests and the renderer script order test
 
 ## Shortcuts
 
@@ -97,7 +157,6 @@ The parser is `parseOpenSearch` in `lib/core.js`.
 
 - The web preview shows search and page states and saves data in localStorage (`orbit:v3`). Live pages, tracker blocking, extension loading and OpenSearch import through the desktop process work in Electron.
 - Electron does not support Chrome Web Store "Add to Chrome" installs. Only unpacked extension folders can be loaded.
-- Installers are not code-signed. Windows may show a SmartScreen warning.
 
 ## License
 
