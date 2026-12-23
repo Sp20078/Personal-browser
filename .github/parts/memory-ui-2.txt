@@ -1,0 +1,59 @@
+
+function memoryItemHTML(item) {
+  const cols = memoryState.data.collections || [];
+  const colOptions = ['<option value="">No collection</option>']
+    .concat(cols.map(c => `<option value="${esc(c.id)}"${c.id === item.collectionId ? ' selected' : ''}>${esc(c.name)}</option>`))
+    .join('');
+  const image = item.kind === 'image' && item.image
+    ? `<img class="mem-image" data-mem-img="${esc(item.id)}" alt="${esc(item.title)}" hidden>`
+    : '';
+  const source = item.url
+    ? `<button type="button" class="ai-link" data-action="open-url" data-url="${esc(item.url)}" data-title="${esc(item.title)}">${esc(Core.hostOf(item.url) || item.url)}</button>`
+    : '';
+  const colName = cols.find(c => c.id === item.collectionId);
+  const colChip = colName ? `<span class="mem-col-name">▤ ${esc(colName.name)}</span>` : '';
+  const tags = (item.tags || []).map(tag => `<span class="mem-tag">#${esc(tag)}</span>`).join('');
+  return `<article class="mem-item" data-mem-item="${esc(item.id)}">
+    <div class="mem-item-head">
+      <span class="mem-kind mem-kind-${esc(item.kind)}">${esc(memoryKindLabel(item.kind))}</span>
+      <strong class="mem-title">${esc(item.title)}</strong>
+      <span class="mem-time">${esc(item.createdAt ? Core.timeAgo(item.createdAt) : '')}</span>
+      <button class="row-x" type="button" data-memory="delete" data-id="${esc(item.id)}" aria-label="Remove ${esc(item.title)}" title="Remove">×</button>
+    </div>
+    ${image}
+    ${item.text ? `<p class="mem-text">${esc(OrbitMemory.snippet(item.text, 320))}</p>` : ''}
+    ${item.note ? `<p class="mem-note"><b>Note:</b> ${esc(item.note)}</p>` : ''}
+    <div class="mem-meta">${source}${colChip}${tags}</div>
+    <details class="mem-edit">
+      <summary>Edit note, tags and collection</summary>
+      <form data-memory-form="item" data-id="${esc(item.id)}" class="mem-form">
+        <label class="field"><span>Note</span><textarea name="note" rows="2" placeholder="Add a note">${esc(item.note || '')}</textarea></label>
+        <label class="field"><span>Tags (comma separated)</span><input name="tags" value="${esc((item.tags || []).join(', '))}" placeholder="work, ideas" autocomplete="off"></label>
+        <label class="field"><span>Collection</span><select name="collectionId">${colOptions}</select></label>
+        <div class="ai-row"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-memory="delete" data-id="${esc(item.id)}">Delete</button></div>
+      </form>
+    </details>
+    ${item.url ? `<button class="btn mem-open" type="button" data-action="open-url" data-url="${esc(item.url)}" data-title="${esc(item.title)}">Open page</button>` : ''}
+  </article>`;
+}
+
+function memoryRenderList() {
+  const box = $('#memoryList');
+  if (!box) return;
+  const all = memoryState.data.items || [];
+  const results = OrbitMemory.searchItems(all, memoryState.query, {
+    kind: memoryState.kind,
+    collectionId: memoryState.collectionId,
+    tag: memoryState.tag,
+  });
+  const count = $('#memoryCount');
+  if (count) count.textContent = results.length === all.length ? `${all.length} saved ${all.length === 1 ? 'item' : 'items'}` : `${results.length} of ${all.length} items`;
+  if (!results.length) {
+    box.innerHTML = all.length
+      ? '<div class="empty"><b>No matches</b>Try another word, or clear the filters.</div>'
+      : '<div class="empty"><b>Nothing saved yet</b>Use “Save current tab page”, or right-click a page, a selection or an image in any tab.</div>';
+    return;
+  }
+  box.innerHTML = results.map(memoryItemHTML).join('');
+  memoryLoadImages();
+}
