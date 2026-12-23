@@ -1,0 +1,26 @@
+name: Apply UI patch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node .github/patch.cjs
+      - run: npm test
+      - name: Commit changes
+        run: |
+          if git diff --quiet -- app.js ui.js index.html README.md package.json; then echo "nothing to commit"; exit 0; fi
+          git config user.name byteforge
+          git config user.email saiyampatil88@gmail.com
+          git add app.js ui.js index.html README.md package.json
+          git commit -m "Add wallpapers, a toolbar new tab plus button and a clear home button"
+          git push
