@@ -1,0 +1,116 @@
+/* Orbit memory view. Loaded after ui.js and bridge.js, before app.js; uses app globals at call time. */
+const memoryState = {
+  loaded: false,
+  loading: false,
+  data: { items: [], collections: [] },
+  images: {},
+  query: '',
+  kind: '',
+  collectionId: '',
+  tag: '',
+  error: '',
+};
+
+function memoryDesktop() {
+  return Boolean(window.orbit) && typeof window.orbit.memoryList === 'function';
+}
+
+function memoryKindLabel(kind) {
+  return kind === 'page' ? 'Page' : kind === 'selection' ? 'Selection' : kind === 'image' ? 'Image' : 'Note';
+}
+
+function memoryLoad(force) {
+  if (!memoryDesktop()) {
+    memoryState.loaded = true;
+    return;
+  }
+  if (memoryState.loading || (memoryState.loaded && !force)) return;
+  memoryState.loading = true;
+  window.orbit.memoryList().then(data => {
+    memoryState.data = {
+      items: Array.isArray(data && data.items) ? data.items : [],
+      collections: Array.isArray(data && data.collections) ? data.collections : [],
+    };
+    memoryState.loaded = true;
+    memoryState.loading = false;
+    if (app.view === 'memory') render();
+  }).catch(() => {
+    memoryState.loaded = true;
+    memoryState.loading = false;
+    memoryState.error = 'Could not load memory.';
+    if (app.view === 'memory') render();
+  });
+}
+
+function memoryLoadImages() {
+  if (!memoryDesktop()) return;
+  const pending = (memoryState.data.items || []).filter(it => it.kind === 'image' && it.image && !memoryState.images[it.id]);
+  for (const item of pending) {
+    memoryState.images[item.id] = 'loading';
+    window.orbit.memoryImage(item.id).then(src => {
+      memoryState.images[item.id] = src || '';
+      const img = document.querySelector('[data-mem-img="' + item.id + '"]');
+      if (!img) return;
+      if (src) img.src = src;
+      else img.hidden = true;
+    }).catch(() => { memoryState.images[item.id] = ''; });
+  }
+}
+
+function renderMemoryView() {
+  const desktop = memoryDesktop();
+  if (desktop && !memoryState.loaded) memoryLoad(false);
+  const state = memoryState;
+  const kinds = [['', 'All kinds'], ['page', 'Pages'], ['selection', 'Selections'], ['image', 'Images'], ['note', 'Notes']];
+  const off = desktop ? '' : ' disabled';
+  return `<div class="view-head"><div><h1>Memory</h1><p class="view-sub">${desktop ? 'Saved pages, selections, images and notes on this device.' : 'Memory works in the desktop app (npm start).'}</p></div>
+      <button class="btn" type="button" data-memory="export"${off}>Export JSON</button></div>
+    <div class="mem-bar">
+      <button class="btn primary" type="button" data-memory="save-page"${off}>Save current tab page</button>
+      <button class="btn" type="button" data-memory="save-selection"${off}>Save selection</button>
+      <span class="ai-hint">Right-click a page, a selection or an image in any tab to save it.</span>
+    </div>
+    ${desktop ? '' : '<div class="empty"><b>Open Orbit on the desktop</b>Run <code>npm start</code> to save pages, selections and images here.</div>'}
+    <p class="ai-error" id="memoryError" role="alert"${state.error ? '' : ' hidden'}>${esc(state.error)}</p>
+    <div class="mem-note-row">
+      <input id="memoryNoteInput" placeholder="Write a quick note" aria-label="New note" autocomplete="off"${off}>
+      <button class="btn" type="button" data-memory="add-note"${off}>Add note</button>
+    </div>
+    <div class="mem-search-row">
+      <input id="memorySearch" type="search" placeholder="Search memory" aria-label="Search memory" autocomplete="off" value="${esc(state.query)}"${off}>
+      <select id="memoryKind" aria-label="Filter by kind"${off}>${kinds.map(([id, name]) => `<option value="${id}"${id === state.kind ? ' selected' : ''}>${name}</option>`).join('')}</select>
+    </div>
+    ${desktop ? `<div class="mem-col-row">
+      <input id="memoryCollectionInput" placeholder="New collection" aria-label="New collection name" autocomplete="off">
+      <button class="btn" type="button" data-memory="add-collection">Add collection</button>
+    </div>
+    <div class="mem-collections" id="memoryCollections"></div>
+    <p class="ai-hint" id="memoryCount"></p>
+    <div class="mem-list" id="memoryList"></div>` : ''}`;
+}
+
+function memoryAfterRender() {
+  if (!memoryDesktop()) return;
+  memoryRenderCollections();
+  memoryRenderList();
+}
+
+function memoryRenderCollections() {
+  const box = $('#memoryCollections');
+  if (!box) return;
+  const cols = memoryState.data.collections || [];
+  const chips = [`<button type="button" class="mem-chip${memoryState.collectionId === '' ? ' active' : ''}" data-memory="filter-collection" data-id="">All</button>`];
+  for (const col of cols) {
+    chips.push(`<span class="mem-chip-wrap"><button type="button" class="mem-chip${memoryState.collectionId === col.id ? ' active' : ''}" data-memory="filter-collection" data-id="${esc(col.id)}">▤ ${esc(col.name)}</button><button type="button" class="mem-chip-x" data-memory="remove-collection" data-id="${esc(col.id)}" aria-label="Remove collection ${esc(col.name)}" title="Remove collection">×</button></span>`);
+  }
+  const tags = OrbitMemory.collectTags(memoryState.data.items);
+  if (tags.length) {
+    chips.push('<span class="mem-sep" aria-hidden="true"></span>');
+    chips.push(`<button type="button" class="mem-chip${memoryState.tag === '' ? ' active' : ''}" data-memory="filter-tag" data-tag="">All tags</button>`);
+    for (const entry of tags.slice(0, 12)) {
+      const active = memoryState.tag === entry.tag.toLowerCase();
+      chips.push(`<button type="button" class="mem-chip${active ? ' active' : ''}" data-memory="filter-tag" data-tag="${esc(entry.tag)}">#${esc(entry.tag)}</button>`);
+    }
+  }
+  box.innerHTML = chips.join('');
+}
