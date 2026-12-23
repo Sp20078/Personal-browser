@@ -254,6 +254,7 @@ function renderExtensionsPanel() {
   const rows = list.map(e => `<div class="ext-row">
       <span class="ext-mark" aria-hidden="true">${esc(firstLetter(e.name))}</span>
       <div><strong>${esc(e.name || 'Extension')}</strong><small>v${esc(e.version || '?')} · ${esc(e.description || e.id || '')}</small></div>
+      <button class="row-x" type="button" data-action="reload-extension" data-id="${esc(e.id || '')}" aria-label="Reload ${esc(e.name || 'extension')}" title="Reload">↻</button>
       <button class="row-x" type="button" data-action="remove-extension" data-id="${esc(e.id || '')}" aria-label="Remove ${esc(e.name || 'extension')}" title="Remove">×</button>
     </div>`).join('');
   $('#extensionsPanel').innerHTML = `<div class="pop-title"><span>Extensions</span><button class="icon-close" type="button" data-action="close-popover" aria-label="Close extensions">×</button></div>

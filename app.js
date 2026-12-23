@@ -476,6 +476,16 @@ const ACTIONS = {
       toast('Extension removed');
     } catch { toast('Could not remove extension'); }
   },
+  'reload-extension': async d => {
+    if (!desktopRuntime) return;
+    try {
+      const res = await window.orbit.reloadExtension(d.id);
+      app.extensions = (res && Array.isArray(res.list)) ? res.list : app.extensions;
+      renderExtensionsPanel();
+      if (res && res.error) toast('Could not reload extension: ' + res.error);
+      else toast('Extension reloaded');
+    } catch { toast('Could not reload extension'); }
+  },
   'find': () => openFind(),
   'zoom-in': () => changeZoom(0.1),
   'zoom-out': () => changeZoom(-0.1),

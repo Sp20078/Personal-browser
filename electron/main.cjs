@@ -4,7 +4,10 @@ const { app, BrowserWindow, WebContentsView, ipcMain, session, Menu, dialog } = 
 const path = require('node:path');
 const fs = require('node:fs');
 const { hostOf, isTrackerHost, clamp, parseOpenSearch } = require('../lib/core.js');
+const { initAutoUpdate } = require('./updater.cjs');
 
+const SMOKE = process.env.ORBIT_SMOKE === '1';
+if (SMOKE) app.setPath('userData', path.join(require('node:os').tmpdir(), 'orbit-smoke-profile'));
 const HOME_URL = `file://${path.join(__dirname, '..', 'index.html')}`;
 const tabs = new Map();
 let mainWindow;
@@ -200,6 +203,19 @@ async function removeExtensionById(id) {
   return { list: listExtensions() };
 }
 
+async function reloadExtensionById(id) {
+  if (typeof id !== 'string' || !id) return { list: listExtensions() };
+  const found = session.defaultSession.getAllExtensions().find(ext => ext.id === id);
+  if (!found || !found.path) return { ok: false, error: 'Extension folder not found', list: listExtensions() };
+  try {
+    await session.defaultSession.removeExtension(id);
+    const ext = await session.defaultSession.loadExtension(found.path, { allowFileAccess: true });
+    return { ok: true, extension: { id: ext.id, name: ext.name, version: ext.version }, list: listExtensions() };
+  } catch (err) {
+    return { ok: false, error: (err && err.message) ? err.message : 'Could not reload this extension', list: listExtensions() };
+  }
+}
+
 async function importSearchEngine(xmlUrl) {
   const url = validRemoteUrl(xmlUrl);
   if (!url) return { ok: false, error: 'Use an http:// or https:// address' };
@@ -304,6 +320,7 @@ function registerIpc() {
   ipcMain.handle('orbit:extensions-list', () => listExtensions());
   ipcMain.handle('orbit:extensions-load', () => loadUnpackedExtension());
   ipcMain.handle('orbit:extensions-remove', (_event, { id } = {}) => removeExtensionById(id));
+  ipcMain.handle('orbit:extensions-reload', (_event, { id } = {}) => reloadExtensionById(id));
 }
 
 function createWindow() {
@@ -326,6 +343,11 @@ function createWindow() {
     if (url !== HOME_URL) event.preventDefault();
   });
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  if (SMOKE) {
+    mainWindow.webContents.once('did-finish-load', () => {
+      require('./smoke.cjs').run({ app, win: mainWindow, session }).catch(() => {});
+    });
+  }
   mainWindow.loadURL(HOME_URL);
   createTab(1);
   activeId = 1;
@@ -341,6 +363,7 @@ app.whenReady().then(async () => {
   app.on('web-contents-created', (_event, contents) => contents.on('will-attach-webview', (event) => event.preventDefault()));
   registerIpc();
   createWindow();
+  if (!SMOKE) initAutoUpdate({ app, dialog, getWindow: () => mainWindow });
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
