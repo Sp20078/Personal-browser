@@ -1,0 +1,123 @@
+
+function memoryFail(message) {
+  memoryState.error = message || 'The memory change failed.';
+  if (app.view === 'memory') render();
+}
+
+async function memoryCall(promise, okMessage) {
+  try {
+    const res = await promise;
+    if (!res || !res.ok) {
+      memoryFail((res && res.error) || 'The memory change failed.');
+      return null;
+    }
+    memoryState.error = '';
+    toast(okMessage || 'Memory updated');
+    memoryState.loaded = false;
+    memoryLoad(true);
+    return res;
+  } catch {
+    memoryFail('The memory change failed.');
+    return null;
+  }
+}
+
+async function memoryAction(act, el) {
+  if (!memoryDesktop()) return;
+  if (act === 'save-page') {
+    await memoryCall(window.orbit.memorySavePage(), 'Page saved to memory');
+  } else if (act === 'save-selection') {
+    await memoryCall(window.orbit.memorySaveSelection(), 'Selection saved to memory');
+  } else if (act === 'add-note') {
+    const input = $('#memoryNoteInput');
+    const text = input ? input.value.trim() : '';
+    if (!text) { memoryState.error = 'Write something first.'; memoryRenderList(); const err = $('#memoryError'); if (err) { err.hidden = false; err.textContent = memoryState.error; } return; }
+    const res = await memoryCall(window.orbit.memoryAddNote({ text }), 'Note saved');
+    if (res && input) input.value = '';
+  } else if (act === 'add-collection') {
+    const input = $('#memoryCollectionInput');
+    const name = input ? input.value.trim() : '';
+    const res = await memoryCall(window.orbit.memoryAddCollection(name), 'Collection added');
+    if (res && input) input.value = '';
+  } else if (act === 'filter-collection') {
+    memoryState.collectionId = el.dataset.id || '';
+    memoryRenderCollections();
+    memoryRenderList();
+  } else if (act === 'filter-tag') {
+    memoryState.tag = String(el.dataset.tag || '').toLowerCase();
+    memoryRenderCollections();
+    memoryRenderList();
+  } else if (act === 'remove-collection') {
+    const id = el.dataset.id || '';
+    const res = await memoryCall(window.orbit.memoryRemoveCollection(id), 'Collection removed');
+    if (res && memoryState.collectionId === id) memoryState.collectionId = '';
+  } else if (act === 'delete') {
+    await memoryCall(window.orbit.memoryRemove(el.dataset.id || ''), 'Item removed');
+  } else if (act === 'export') {
+    try {
+      const res = await window.orbit.memoryExport();
+      if (!res || res.cancelled) return;
+      if (res.ok) toast('Memory exported to ' + res.path);
+      else memoryFail(res.error || 'Could not export memory.');
+    } catch {
+      memoryFail('Could not export memory.');
+    }
+  }
+}
+
+async function memorySaveItem(form) {
+  if (!memoryDesktop() || !form) return;
+  const id = form.dataset.id || '';
+  const note = form.querySelector('[name="note"]') ? form.querySelector('[name="note"]').value : '';
+  const tags = form.querySelector('[name="tags"]') ? form.querySelector('[name="tags"]').value : '';
+  const collectionEl = form.querySelector('[name="collectionId"]');
+  const collectionId = collectionEl ? collectionEl.value : '';
+  await memoryCall(window.orbit.memoryUpdate({ id, note, tags, collectionId }), 'Memory item updated');
+}
+
+function initMemory() {
+  if (window.orbit && typeof window.orbit.onMemoryChanged === 'function') {
+    window.orbit.onMemoryChanged(payload => {
+      if (payload && payload.error) {
+        memoryState.error = payload.error;
+        toast(payload.error);
+      }
+      memoryState.loaded = false;
+      memoryLoad(true);
+    });
+  }
+  document.addEventListener('click', e => {
+    const el = e.target.closest('[data-memory]');
+    if (!el) return;
+    e.preventDefault();
+    memoryAction(el.dataset.memory, el).catch(() => {});
+  });
+  document.addEventListener('input', e => {
+    if (e.target && e.target.id === 'memorySearch') {
+      memoryState.query = e.target.value;
+      memoryRenderList();
+    }
+  });
+  document.addEventListener('change', e => {
+    if (e.target && e.target.id === 'memoryKind') {
+      memoryState.kind = e.target.value;
+      memoryRenderList();
+    }
+  });
+  document.addEventListener('submit', e => {
+    const form = e.target && e.target.closest ? e.target.closest('form[data-memory-form="item"]') : null;
+    if (!form) return;
+    e.preventDefault();
+    memorySaveItem(form).catch(() => {});
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || !e.target) return;
+    if (e.target.id === 'memoryNoteInput') {
+      e.preventDefault();
+      memoryAction('add-note').catch(() => {});
+    } else if (e.target.id === 'memoryCollectionInput') {
+      e.preventDefault();
+      memoryAction('add-collection').catch(() => {});
+    }
+  });
+}
