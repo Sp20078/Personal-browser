@@ -1,12 +1,12 @@
-/* Orbit — personal browser shell. UI logic for the plain web preview and the Electron runtime. */
+/* Orbit — a small personal browser. UI logic for the web preview and the Electron runtime. */
 const Core = window.OrbitCore;
 const $ = (s, c = document) => c.querySelector(s);
-const $$ = (s, c = document) => [...c.querySelectorAll(s)];
 const desktopRuntime = Boolean(window.orbit);
-const STORE_KEY = 'orbit:v2';
+const STORE_KEY = 'orbit:v3';
 const MOD = /mac/i.test(navigator.platform || '') ? '⌘' : 'Ctrl';
+const CHROME_STORE = 'https://chromewebstore.google.com/';
 
-const SEARCH_ENGINES = {
+const BUILTIN_ENGINES = {
   duckduckgo: { name: 'DuckDuckGo', base: 'https://duckduckgo.com/?q=' },
   brave: { name: 'Brave Search', base: 'https://search.brave.com/search?q=' },
   startpage: { name: 'Startpage', base: 'https://www.startpage.com/sp/search?query=' },
@@ -14,37 +14,31 @@ const SEARCH_ENGINES = {
   bing: { name: 'Bing', base: 'https://www.bing.com/search?q=' },
 };
 const ACCENTS = [
-  { id: 'nebula', name: 'Nebula', accent: '#9276ff', accent2: '#cd8dff', glow: 'rgba(127,92,255,.28)' },
-  { id: 'aurora', name: 'Aurora', accent: '#38c9ad', accent2: '#9be5cf', glow: 'rgba(40,196,166,.24)' },
-  { id: 'solar', name: 'Solar', accent: '#f08e69', accent2: '#ffd0a2', glow: 'rgba(240,142,105,.24)' },
-  { id: 'rose', name: 'Rose', accent: '#f0649a', accent2: '#ffb3cf', glow: 'rgba(240,100,154,.24)' },
-  { id: 'tide', name: 'Tide', accent: '#5b9dff', accent2: '#a8cbff', glow: 'rgba(91,157,255,.24)' },
+  { id: 'violet', name: 'Violet', accent: '#8b7cf6', soft: 'rgba(139,124,246,.16)', glow: 'rgba(139,124,246,.35)' },
+  { id: 'orange', name: 'Orange', accent: '#fb7d3a', soft: 'rgba(251,125,58,.16)', glow: 'rgba(251,125,58,.35)' },
+  { id: 'teal', name: 'Teal', accent: '#2dd4bf', soft: 'rgba(45,212,191,.15)', glow: 'rgba(45,212,191,.32)' },
+  { id: 'blue', name: 'Blue', accent: '#60a5fa', soft: 'rgba(96,165,250,.16)', glow: 'rgba(96,165,250,.34)' },
 ];
-const SPACE_COLORS = ['#9276ff', '#38c9ad', '#f08e69', '#f0649a', '#5b9dff', '#e3c67c'];
-const QUICK_COLORS = ['violet', 'orange', 'blue', 'green'];
-const QUICK_COLOR_HEX = { violet: '#9276ff', orange: '#ef8d5a', blue: '#6f9bff', green: '#67cfa0' };
-const QUICK_ICONS = ['◈', '◒', '◉', '✣', '✦', '⬡', '◆', '⌁'];
-const FAV_COLORS = ['#9276ff', '#38c9ad', '#f08e69', '#f0649a', '#5b9dff', '#e3c67c'];
+const FAV_COLORS = ['#8b7cf6', '#2dd4bf', '#fb923c', '#f472b6', '#60a5fa', '#facc15'];
 const DEFAULT_QUICK = [
-  { id: 'q1', title: 'Linear', sub: 'Projects', url: 'https://linear.app', icon: '◈', color: 'violet' },
-  { id: 'q2', title: 'Readwise', sub: 'Library', url: 'https://readwise.io', icon: '◒', color: 'orange' },
-  { id: 'q3', title: 'GitHub', sub: 'Code', url: 'https://github.com', icon: '◉', color: 'blue' },
-  { id: 'q4', title: 'Figma', sub: 'Design', url: 'https://figma.com', icon: '✣', color: 'green' },
+  { id: 'q1', title: 'GitHub', url: 'https://github.com' },
+  { id: 'q2', title: 'YouTube', url: 'https://www.youtube.com' },
+  { id: 'q3', title: 'Wikipedia', url: 'https://www.wikipedia.org' },
+  { id: 'q4', title: 'Reddit', url: 'https://www.reddit.com' },
 ];
 
 let idSeq = 0;
 const uid = () => 'id' + Date.now().toString(36) + (++idSeq).toString(36);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-/* ---------- state + storage ---------- */
+/* ---------- state ---------- */
 function freshState() {
   return {
-    settings: { accent: 'nebula', engine: 'duckduckgo', httpsOnly: true, shields: true, collapsed: false, focus: false },
+    settings: { engine: 'duckduckgo', accent: 'violet', shields: true, httpsOnly: true },
+    customEngines: [],
     quickLinks: DEFAULT_QUICK.map(l => ({ ...l })),
     history: [], bookmarks: [],
-    spaces: [{ id: 's1', name: 'Personal', color: '#9276ff' }, { id: 's2', name: 'Work', color: '#38c9ad' }],
-    activeSpace: 's1',
-    tabs: [{ id: 1, title: 'New tab', url: '', spaceId: 's1', pinned: false, isPrivate: false, zoom: 1, query: null, isSearch: false }],
+    tabs: [{ id: 1, title: 'New tab', url: '', query: null, isSearch: false, zoom: 1, isPrivate: false, pinned: false }],
     activeTabId: 1, nextTab: 2,
   };
 }
@@ -54,28 +48,26 @@ function loadSaved() {
   let raw = null;
   try { raw = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch { raw = null; }
   if (!raw || typeof raw !== 'object') return base;
-  const s = {
-    ...base, ...raw,
-    settings: { ...base.settings, ...(raw.settings && typeof raw.settings === 'object' ? raw.settings : {}) },
-  };
-  if (!SEARCH_ENGINES[s.settings.engine]) s.settings.engine = 'duckduckgo';
-  if (!ACCENTS.some(a => a.id === s.settings.accent)) s.settings.accent = 'nebula';
-  if (!Array.isArray(s.spaces) || !s.spaces.length || !s.spaces.every(sp => sp && sp.id && sp.name)) s.spaces = base.spaces;
-  if (!s.spaces.some(sp => sp.id === s.activeSpace)) s.activeSpace = s.spaces[0].id;
-  if (!Array.isArray(s.quickLinks) || !s.quickLinks.length) s.quickLinks = base.quickLinks;
-  s.history = Array.isArray(raw.history) ? raw.history.filter(e => e && typeof e.url === 'string' && e.url).slice(0, 200) : [];
-  s.bookmarks = Array.isArray(raw.bookmarks) ? raw.bookmarks.filter(e => e && typeof e.url === 'string' && e.url) : [];
+  const s = { ...base, ...raw, settings: { ...base.settings, ...(raw.settings && typeof raw.settings === 'object' ? raw.settings : {}) } };
+  s.customEngines = (Array.isArray(raw.customEngines) ? raw.customEngines : [])
+    .filter(e => e && typeof e.id === 'string' && typeof e.name === 'string' && typeof e.template === 'string' && /^https?:\/\//i.test(e.template) && e.template.includes('%s'))
+    .map(e => ({ id: e.id, name: e.name.slice(0, 32), template: e.template }));
+  if (!BUILTIN_ENGINES[s.settings.engine] && !s.customEngines.some(e => e.id === s.settings.engine)) s.settings.engine = 'duckduckgo';
+  if (!ACCENTS.some(a => a.id === s.settings.accent)) s.settings.accent = 'violet';
+  s.settings.shields = s.settings.shields !== false;
+  s.settings.httpsOnly = s.settings.httpsOnly !== false;
+  s.quickLinks = Array.isArray(raw.quickLinks) && raw.quickLinks.length
+    ? raw.quickLinks.filter(l => l && typeof l.url === 'string' && /^https?:\/\//i.test(l.url)).map(l => ({ id: typeof l.id === 'string' ? l.id : uid(), title: String(l.title || Core.hostOf(l.url) || l.url).slice(0, 28), url: l.url }))
+    : base.quickLinks;
+  s.history = Array.isArray(raw.history) ? raw.history.filter(h => h && typeof h.url === 'string' && h.url).slice(0, 200) : [];
+  s.bookmarks = Array.isArray(raw.bookmarks) ? raw.bookmarks.filter(b => b && typeof b.url === 'string' && b.url) : [];
   const tabs = [];
   let maxTab = 1;
   for (const t of Array.isArray(raw.tabs) ? raw.tabs : []) {
     if (!t || !Number.isInteger(t.id) || t.id < 1 || typeof t.title !== 'string') continue;
-    const pinned = Boolean(t.pinned);
-    let spaceId = s.spaces.some(sp => sp.id === t.spaceId) ? t.spaceId : null;
-    if (!pinned && !spaceId) spaceId = s.activeSpace;
     tabs.push({
-      id: t.id, title: t.title, url: typeof t.url === 'string' ? t.url : '',
-      spaceId: pinned ? null : spaceId, pinned, isPrivate: false,
-      zoom: Number.isFinite(t.zoom) ? t.zoom : 1,
+      id: t.id, title: t.title, url: typeof t.url === 'string' ? t.url : '', isPrivate: false, pinned: false,
+      zoom: Number.isFinite(t.zoom) ? Core.clamp(t.zoom, 0.5, 2.5) : 1,
       query: typeof t.query === 'string' ? t.query : null, isSearch: Boolean(t.isSearch),
     });
     maxTab = Math.max(maxTab, t.id);
@@ -88,38 +80,38 @@ function loadSaved() {
 
 const app = loadSaved();
 app.closedTabs = [];
-app.view = 'home';
+app.view = 'newtab';
 app.shieldStats = { total: 0, bySite: {} };
+app.extensions = [];
 app.findOpen = false;
 app.historyQuery = '';
+let openPopoverName = '';
 let sugItems = [];
 let sugIndex = -1;
-let paletteState = { items: [], index: 0 };
-let findState = { lastText: '' };
+let findLastText = '';
 for (const t of app.tabs) { t.live = false; t.loading = false; t.canGoBack = false; t.canGoForward = false; t.back = []; t.forward = []; }
 
 function save() {
   const data = {
-    settings: app.settings, quickLinks: app.quickLinks, history: app.history.slice(0, 200), bookmarks: app.bookmarks,
-    spaces: app.spaces, activeSpace: app.activeSpace,
-    tabs: app.tabs.filter(t => !t.isPrivate).map(t => ({ id: t.id, title: t.title, url: t.url, spaceId: t.spaceId, pinned: t.pinned, zoom: t.zoom, query: t.query, isSearch: t.isSearch })),
+    settings: app.settings, customEngines: app.customEngines, quickLinks: app.quickLinks,
+    history: app.history.slice(0, 200), bookmarks: app.bookmarks,
+    tabs: app.tabs.filter(t => !t.isPrivate).map(t => ({ id: t.id, title: t.title, url: t.url, query: t.query, isSearch: t.isSearch, zoom: t.zoom })),
     activeTabId: app.activeTabId, nextTab: app.nextTab,
   };
   try { localStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch { /* storage is full or blocked */ }
 }
 
-/* ---------- small helpers ---------- */
+/* ---------- helpers ---------- */
 const activeTab = () => app.tabs.find(t => t.id === app.activeTabId) || app.tabs[0];
-const spaceById = id => app.spaces.find(s => s.id === id);
-const engine = () => SEARCH_ENGINES[app.settings.engine] || SEARCH_ENGINES.duckduckgo;
+const engine = () => BUILTIN_ENGINES[app.settings.engine] || app.customEngines.find(e => e.id === app.settings.engine) || BUILTIN_ENGINES.duckduckgo;
+const engineBase = e => e.base || e.template;
 const isBookmarked = url => Boolean(url) && app.bookmarks.some(b => b.url === url);
-const quickColor = c => QUICK_COLOR_HEX[c] || '#9276ff';
 const favColor = host => {
   let n = 0;
   for (const ch of String(host || '')) n = (n * 31 + ch.charCodeAt(0)) >>> 0;
   return FAV_COLORS[n % FAV_COLORS.length];
 };
-const tabColor = tab => tab.isPrivate ? '#8b90a3' : ((spaceById(tab.spaceId) || {}).color || 'var(--accent)');
+const firstLetter = text => String(text || '?').trim().charAt(0).toUpperCase() || '?';
 
 function storageBytes() {
   try {
@@ -145,24 +137,16 @@ function applyAccent() {
   const a = ACCENTS.find(x => x.id === app.settings.accent) || ACCENTS[0];
   const root = document.documentElement.style;
   root.setProperty('--accent', a.accent);
-  root.setProperty('--accent-2', a.accent2);
+  root.setProperty('--accent-soft', a.soft);
   root.setProperty('--glow', a.glow);
-  const label = $('#accentLabel');
-  if (label) label.textContent = a.name + ' theme';
 }
 
-function applyChromeClasses() {
-  document.body.classList.toggle('focus-mode', Boolean(app.settings.focus));
-  document.body.classList.toggle('collapsed', Boolean(app.settings.collapsed));
-}
-
-/* ---------- tabs + spaces ---------- */
+/* ---------- tabs ---------- */
 function makeTab(partial = {}) {
   const id = app.nextTab++;
   return {
-    id, title: 'New tab', url: '', spaceId: app.activeSpace, pinned: false, isPrivate: false, zoom: 1,
-    query: null, isSearch: false, live: false, loading: false, canGoBack: false, canGoForward: false,
-    back: [], forward: [], ...partial,
+    id, title: 'New tab', url: '', isPrivate: false, zoom: 1, query: null, isSearch: false,
+    live: false, loading: false, canGoBack: false, canGoForward: false, back: [], forward: [], ...partial,
   };
 }
 
@@ -170,7 +154,7 @@ function selectTab(id) {
   const tab = app.tabs.find(t => t.id === id);
   if (!tab) return;
   app.activeTabId = id;
-  app.view = tab.url ? 'page' : 'home';
+  app.view = tab.url ? 'page' : 'newtab';
   if (desktopRuntime) {
     window.orbit.activate(id).catch(() => {});
     if (tab.url && !tab.live) {
@@ -179,7 +163,7 @@ function selectTab(id) {
       if (!tab.isPrivate) recordHistory(tab);
     }
   }
-  closeSuggestions(); closeShields();
+  closePopover(); closeSuggestions();
   render();
 }
 
@@ -187,13 +171,13 @@ function addTab(opts = {}) {
   const tab = makeTab(opts);
   app.tabs.push(tab);
   selectTab(tab.id);
-  if (tab.isPrivate) toast('Private tab opened — history is not saved');
-  else if (!opts.silent) { toast('New tab opened'); omnibox.focus(); }
+  if (tab.isPrivate) toast('Private tab opened — history is off for this tab');
+  else if (!opts.silent) { toast('New tab'); omnibox.focus(); }
   return tab;
 }
 
 function openInNewTab(url, title) {
-  const tab = makeTab({ spaceId: app.activeSpace, url, title: title || Core.hostOf(url) || url });
+  const tab = makeTab({ url, title: title || Core.hostOf(url) || url });
   app.tabs.push(tab);
   selectTab(tab.id);
   return tab;
@@ -212,74 +196,26 @@ function closeTab(id) {
   app.tabs.splice(index, 1);
   if (desktopRuntime) window.orbit.close(tab.id).catch(() => {});
   if (!tab.isPrivate) {
-    app.closedTabs.push({ title: tab.title, url: tab.url, query: tab.query, isSearch: tab.isSearch, spaceId: tab.spaceId, pinned: tab.pinned });
+    app.closedTabs.push({ title: tab.title, url: tab.url, query: tab.query, isSearch: tab.isSearch });
     if (app.closedTabs.length > 10) app.closedTabs.shift();
   }
-  if (app.activeTabId === id) {
-    const next = app.tabs[Math.min(index, app.tabs.length - 1)];
-    selectTab(next.id);
-  } else render();
+  if (app.activeTabId === id) selectTab(app.tabs[Math.min(index, app.tabs.length - 1)].id);
+  else render();
 }
 
 function reopenClosedTab() {
   const entry = app.closedTabs.pop();
   if (!entry) { toast('No closed tab to reopen'); return; }
-  const pinned = Boolean(entry.pinned);
-  const spaceId = pinned ? null : (spaceById(entry.spaceId) ? entry.spaceId : app.activeSpace);
-  const tab = makeTab({ title: entry.title || 'New tab', url: entry.url || '', query: entry.query || null, isSearch: Boolean(entry.isSearch), spaceId, pinned });
+  const tab = makeTab({ title: entry.title || 'New tab', url: entry.url || '', query: entry.query || null, isSearch: Boolean(entry.isSearch) });
   app.tabs.push(tab);
   selectTab(tab.id);
   toast('Reopened closed tab');
 }
 
-function togglePin(id) {
-  const tab = app.tabs.find(t => t.id === id);
-  if (!tab) return;
-  if (tab.pinned) {
-    tab.pinned = false;
-    tab.spaceId = spaceById(tab.spaceId) ? tab.spaceId : app.activeSpace;
-    toast('Removed from Essentials');
-  } else {
-    tab.pinned = true;
-    tab.spaceId = null;
-    toast('Pinned to Essentials');
-  }
-  render();
-}
-
-function switchSpace(id) {
-  if (!spaceById(id)) return;
-  app.activeSpace = id;
-  const tab = activeTab();
-  if (!tab || !(tab.pinned || tab.spaceId === id)) {
-    const first = app.tabs.find(t => !t.pinned && t.spaceId === id);
-    if (first) { selectTab(first.id); return; }
-    const fresh = makeTab({ spaceId: id });
-    app.tabs.push(fresh);
-    selectTab(fresh.id);
-    return;
-  }
-  closeShields();
-  render();
-}
-
-function deleteSpace(id) {
-  if (app.spaces.length < 2) { toast('Keep at least one space'); return; }
-  const sp = spaceById(id);
-  if (!sp) return;
-  const fallback = app.spaces.find(s => s.id !== id).id;
-  app.spaces = app.spaces.filter(s => s.id !== id);
-  app.tabs.forEach(t => { if (!t.pinned && t.spaceId === id) t.spaceId = fallback; });
-  if (app.activeSpace === id) { app.activeSpace = fallback; selectTab(activeTab().id); return; }
-  render();
-  toast(`Space “${sp.name}” removed`);
-}
-
 function cycleTab(dir) {
-  const order = [...app.tabs.filter(t => t.pinned), ...app.tabs.filter(t => !t.pinned && t.spaceId === app.activeSpace)];
-  if (order.length < 2) return;
-  const i = order.findIndex(t => t.id === app.activeTabId);
-  selectTab(order[(i + dir + order.length) % order.length].id);
+  if (app.tabs.length < 2) return;
+  const i = app.tabs.findIndex(t => t.id === app.activeTabId);
+  selectTab(app.tabs[(i + dir + app.tabs.length) % app.tabs.length].id);
 }
 
 /* ---------- navigation + history ---------- */
@@ -298,7 +234,7 @@ function updateHistoryTitle(tab) {
   if (i >= 0) app.history[i].title = tab.title;
 }
 
-function snapshot(tab) { return { url: tab.url, title: tab.title, query: tab.query, isSearch: tab.isSearch }; }
+const snapshot = tab => ({ url: tab.url, title: tab.title, query: tab.query, isSearch: tab.isSearch });
 function pushBack(tab) {
   if (tab.url) {
     tab.back = tab.back || [];
@@ -321,7 +257,7 @@ function openUrl(url, title) {
   app.view = 'page';
   omnibox.value = url;
   if (!tab.isPrivate) recordHistory(tab);
-  closeSuggestions(); closeShields();
+  closePopover(); closeSuggestions();
   render();
   if (desktopRuntime) {
     window.orbit.activate(tab.id).catch(() => {});
@@ -332,7 +268,7 @@ function openUrl(url, title) {
 function navigate(rawValue) {
   const clean = String(rawValue || '').trim();
   if (!clean) return;
-  const res = Core.resolveInput(clean, engine().base, { httpsOnly: app.settings.httpsOnly });
+  const res = Core.resolveInput(clean, engineBase(engine()), { httpsOnly: app.settings.httpsOnly });
   if (!res) { toast('That address does not look right'); return; }
   const tab = activeTab();
   const upgraded = app.settings.httpsOnly && /^http:\/\//i.test(clean);
@@ -346,7 +282,7 @@ function navigate(rawValue) {
   app.view = 'page';
   omnibox.value = res.url;
   if (!tab.isPrivate) recordHistory(tab);
-  closeSuggestions(); closeShields();
+  closePopover(); closeSuggestions();
   render();
   if (desktopRuntime) {
     window.orbit.activate(tab.id).catch(() => {});
@@ -357,8 +293,8 @@ function navigate(rawValue) {
 
 function applySnapshot(tab, snap) {
   Object.assign(tab, snap);
-  tab.live = Boolean(tab.url);
-  app.view = tab.url ? 'page' : 'home';
+  tab.live = false;
+  app.view = tab.url ? 'page' : 'newtab';
   omnibox.value = tab.url || '';
   if (desktopRuntime && tab.url) {
     tab.live = true;
@@ -370,23 +306,21 @@ function applySnapshot(tab, snap) {
 
 function goBack() {
   const tab = activeTab();
-  if (desktopRuntime && app.view === 'page' && tab.url && tab.live) { window.orbit.back(tab.id).catch(() => {}); return; }
+  if (desktopRuntime && tab.url && tab.live) { window.orbit.back(tab.id).catch(() => {}); return; }
   if (tab.back && tab.back.length) {
     tab.forward = tab.forward || [];
     tab.forward.push(snapshot(tab));
     applySnapshot(tab, tab.back.pop());
-    toast('Went back');
   } else toast('No previous page in this tab');
 }
 
 function goForward() {
   const tab = activeTab();
-  if (desktopRuntime && app.view === 'page' && tab.url && tab.live) { window.orbit.forward(tab.id).catch(() => {}); return; }
+  if (desktopRuntime && tab.url && tab.live) { window.orbit.forward(tab.id).catch(() => {}); return; }
   if (tab.forward && tab.forward.length) {
     tab.back = tab.back || [];
     tab.back.push(snapshot(tab));
     applySnapshot(tab, tab.forward.pop());
-    toast('Went forward');
   } else toast('No next page in this tab');
 }
 
@@ -397,15 +331,16 @@ function reloadPage() {
   toast('Page refreshed');
 }
 
-function goHome() {
+function goNewTab() {
   const tab = activeTab();
   pushBack(tab);
-  tab.url = ''; tab.title = 'New tab'; tab.query = null; tab.isSearch = false; tab.live = false; tab.loading = false;
-  app.view = 'home';
+  Object.assign(tab, { url: '', title: 'New tab', query: null, isSearch: false, live: false, loading: false });
+  app.view = 'newtab';
   omnibox.value = '';
-  closeSuggestions(); closeShields();
+  closePopover(); closeSuggestions();
   if (desktopRuntime) window.orbit.home(tab.id).catch(() => {});
   render();
+  omnibox.focus();
 }
 
 function toggleBookmark() {
@@ -420,46 +355,11 @@ function toggleBookmark() {
   render();
 }
 
-/* ---------- views, focus, sidebar, accents ---------- */
 function showView(name) {
-  if (!['home', 'history', 'bookmarks', 'settings'].includes(name)) return;
+  if (!['newtab', 'history', 'bookmarks', 'settings'].includes(name)) return;
   app.view = name;
-  closeSuggestions(); closeShields();
-  document.body.classList.remove('sidebar-open');
+  closePopover(); closeSuggestions();
   render();
-}
-
-function toggleFocus() {
-  app.settings.focus = !app.settings.focus;
-  applyChromeClasses();
-  render();
-  toast(app.settings.focus ? 'Focus mode on' : 'Focus mode off');
-}
-
-function toggleSidebar() {
-  if (matchMedia('(max-width: 980px)').matches) {
-    document.body.classList.toggle('sidebar-open');
-    return;
-  }
-  app.settings.collapsed = !app.settings.collapsed;
-  applyChromeClasses();
-  render();
-  toast(app.settings.collapsed ? 'Sidebar hidden' : 'Sidebar shown');
-}
-
-function setAccent(id) {
-  const a = ACCENTS.find(x => x.id === id);
-  if (!a) return;
-  app.settings.accent = a.id;
-  applyAccent();
-  render();
-  toast(`${a.name} theme`);
-}
-
-function cycleAccent() {
-  const i = ACCENTS.findIndex(a => a.id === app.settings.accent);
-  const next = ACCENTS[(i + 1) % ACCENTS.length];
-  setAccent(next.id);
 }
 
 /* ---------- omnibox suggestions ---------- */
@@ -474,17 +374,17 @@ function showSuggestions() {
   };
   if (!q) {
     app.bookmarks.slice(0, 3).forEach(b => add({ icon: '★', label: b.title || Core.hostOf(b.url), hint: Core.hostOf(b.url), url: b.url, title: b.title }));
-    app.history.slice(0, 6).forEach(h => add({ icon: '◷', label: h.title || Core.hostOf(h.url), hint: Core.hostOf(h.url), url: h.url, title: h.title }));
-    app.quickLinks.slice(0, 4).forEach(l => add({ icon: l.icon || '✦', label: l.title, hint: Core.hostOf(l.url), url: l.url, title: l.title }));
+    app.history.slice(0, 6).forEach(h => add({ icon: '◷', label: h.title || Core.hostOf(h.url), hint: h.host || Core.hostOf(h.url), url: h.url, title: h.title }));
+    app.quickLinks.slice(0, 4).forEach(l => add({ icon: '▸', label: l.title, hint: Core.hostOf(l.url), url: l.url, title: l.title }));
   } else {
-    const res = Core.resolveInput(q, engine().base, { httpsOnly: app.settings.httpsOnly });
+    const res = Core.resolveInput(q, engineBase(engine()), { httpsOnly: app.settings.httpsOnly });
     if (res) {
       items.push(res.isUrl
         ? { icon: '↗', label: `Open ${res.title}`, hint: res.url, primary: true, url: res.url, title: res.title }
         : { icon: '⌕', label: `Search ${engine().name} for “${q}”`, hint: 'Search the web', primary: true, search: q });
     }
     const ql = q.toLowerCase();
-    [...app.bookmarks.map(b => ({ ...b, icon: '★' })), ...app.quickLinks.map(l => ({ ...l, icon: l.icon || '✦' })), ...app.history.map(h => ({ ...h, icon: '◷' }))]
+    [...app.bookmarks.map(b => ({ ...b, icon: '★' })), ...app.quickLinks.map(l => ({ ...l, icon: '▸' })), ...app.history.map(h => ({ ...h, icon: '◷' }))]
       .forEach(e => {
         if (((e.title || '') + ' ' + e.url).toLowerCase().includes(ql)) add({ icon: e.icon, label: e.title || Core.hostOf(e.url), hint: Core.hostOf(e.url), url: e.url, title: e.title || Core.hostOf(e.url) });
       });
@@ -521,256 +421,80 @@ function chooseSuggestion(i) {
   if (it.url) { closeSuggestions(); openUrl(it.url, it.title); }
 }
 
-/* ---------- command palette ---------- */
-function paletteCommands() {
-  const tab = activeTab();
-  return [
-    { group: 'Tabs', icon: '＋', label: 'New tab', key: `${MOD}T`, run: () => addTab() },
-    { group: 'Tabs', icon: '◐', label: 'New private tab', key: `${MOD}⇧P`, run: () => addTab({ isPrivate: true, title: 'New private tab', silent: true }) },
-    { group: 'Tabs', icon: '↺', label: 'Reopen closed tab', key: `${MOD}⇧T`, disabled: !app.closedTabs.length, run: reopenClosedTab },
-    { group: 'Tabs', icon: '⌕', label: 'Find in page', key: `${MOD}F`, run: openFind },
-    { group: 'Tabs', icon: '⌂', label: 'Go to Orbit home', run: goHome },
-    { group: 'View', icon: '◌', label: app.settings.focus ? 'Turn focus mode off' : 'Turn focus mode on', key: `${MOD}⇧F`, run: toggleFocus },
-    { group: 'View', icon: '☰', label: app.settings.collapsed ? 'Show sidebar' : 'Hide sidebar', key: `${MOD}B`, run: toggleSidebar },
-    { group: 'View', icon: '◐', label: 'Change accent theme', run: cycleAccent },
-    { group: 'Shields', icon: '⬡', label: app.settings.shields ? 'Turn shields off' : 'Turn shields on', run: toggleShields },
-    { group: 'Shields', icon: '★', label: isBookmarked(tab.url) ? 'Remove bookmark' : 'Bookmark this page', key: `${MOD}D`, disabled: !tab.url, run: toggleBookmark },
-    { group: 'Places', icon: '◷', label: 'Open history', run: () => showView('history') },
-    { group: 'Places', icon: '★', label: 'Open bookmarks', run: () => showView('bookmarks') },
-    { group: 'Places', icon: '⚙', label: 'Open settings', run: () => showView('settings') },
-    { group: 'Places', icon: '＋', label: 'New space', run: openSpaceDialog },
-  ];
-}
-
-function buildPalette(query) {
-  const q = String(query || '').trim();
-  const ql = q.toLowerCase();
-  const items = [];
-  paletteCommands().forEach(c => { if (!c.disabled && (!ql || c.label.toLowerCase().includes(ql))) items.push({ ...c, key: c.key, sub: '' }); });
-  app.tabs
-    .filter(t => !ql || ((t.title || '') + ' ' + (t.url || '')).toLowerCase().includes(ql))
-    .slice(0, 5)
-    .forEach(t => items.push({ group: 'Open tabs', icon: t.isPrivate ? '◐' : '▸', label: t.title || 'New tab', sub: t.url ? Core.hostOf(t.url) : 'New tab', run: () => selectTab(t.id) }));
-  if (ql) {
-    const seen = new Set();
-    [...app.bookmarks.map(b => ({ ...b, icon: '★' })), ...app.history.map(h => ({ ...h, icon: '◷' }))].forEach(e => {
-      if (items.length >= 18 || seen.has(e.url)) return;
-      if (((e.title || '') + ' ' + e.url).toLowerCase().includes(ql)) {
-        seen.add(e.url);
-        items.push({ group: 'Bookmarks & history', icon: e.icon, label: e.title || Core.hostOf(e.url), sub: Core.hostOf(e.url), run: () => openUrl(e.url, e.title || Core.hostOf(e.url)) });
-      }
-    });
-    const res = Core.resolveInput(q, engine().base, { httpsOnly: app.settings.httpsOnly });
-    if (res) {
-      items.push({
-        group: 'Web', icon: res.isUrl ? '↗' : '⌕',
-        label: res.isUrl ? `Open ${res.title}` : `Search ${engine().name} for “${q}”`,
-        sub: res.url, run: () => navigate(q),
-      });
-    }
-  }
-  return items;
-}
-
-function renderPalette() {
-  const list = $('#paletteList');
-  const items = paletteState.items;
-  if (!items.length) { list.innerHTML = '<p class="palette-empty">No matches. Try another word.</p>'; return; }
-  let html = '', group = '';
-  items.forEach((it, i) => {
-    if (it.group !== group) { group = it.group; html += `<div class="cmd-group">${esc(group)}</div>`; }
-    html += `<button type="button" class="cmd${i === paletteState.index ? ' active' : ''}" role="option" aria-selected="${i === paletteState.index}" data-cmd="${i}">
-      <span class="cmd-icon" aria-hidden="true">${esc(it.icon || '✦')}</span>
-      <span class="cmd-text"><strong>${esc(it.label)}</strong>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</span>
-      ${it.key ? `<kbd>${esc(it.key)}</kbd>` : ''}
-    </button>`;
-  });
-  list.innerHTML = html;
-  const act = list.querySelector('.cmd.active');
-  if (act && act.scrollIntoView) act.scrollIntoView({ block: 'nearest' });
-}
-
-function openPalette() {
-  closeShields(); closeSuggestions();
-  const p = $('#palette');
-  p.hidden = false;
-  const input = $('#paletteInput');
-  input.value = '';
-  paletteState = { items: buildPalette(''), index: 0 };
-  renderPalette();
-  input.focus();
-}
-
-function closePalette() {
-  const p = $('#palette');
-  if (p) p.hidden = true;
-}
-
-function runPaletteItem(i) {
-  const it = paletteState.items[i];
-  if (!it) return;
-  closePalette();
-  it.run();
-}
-
-/* ---------- find in page ---------- */
-function openFind() {
-  $('#findBar').hidden = false;
-  app.findOpen = true;
-  findState.lastText = '';
-  const inp = $('#findInput');
-  inp.focus();
-  inp.select();
-}
-
-function closeFind() {
-  $('#findBar').hidden = true;
-  app.findOpen = false;
-  findState.lastText = '';
-  $('#findCount').textContent = '';
-  const tab = activeTab();
-  if (desktopRuntime && app.view === 'page' && tab.url && tab.live) window.orbit.stopFind(tab.id).catch(() => {});
-  else if (window.getSelection) { try { window.getSelection().removeAllRanges(); } catch { /* ignore */ } }
-}
-
-function runFind(opts = {}) {
-  const q = $('#findInput').value;
-  const count = $('#findCount');
-  if (!q) { count.textContent = ''; findState.lastText = ''; return; }
-  const next = Boolean(opts.next) && findState.lastText === q;
-  findState.lastText = q;
-  const back = Boolean(opts.backwards);
-  const tab = activeTab();
-  if (desktopRuntime && app.view === 'page' && tab.url && tab.live) {
-    window.orbit.findInPage({ id: tab.id, text: q, forward: !back, findNext: next }).catch(() => {});
-    return;
-  }
-  if (typeof window.find === 'function') {
-    const ok = window.find(q, false, back, true);
-    count.textContent = ok ? 'Found' : 'No matches';
-  }
-}
-
-/* ---------- zoom ---------- */
-function changeZoom(delta) {
-  const tab = activeTab();
-  if (app.view !== 'page' || !tab.url) { toast('Open a page to zoom'); return; }
-  let z = Math.round((tab.zoom || 1) * 10) / 10;
-  z = delta === 0 ? 1 : Math.min(2.5, Math.max(0.5, z + delta));
-  tab.zoom = z;
-  if (desktopRuntime && tab.live) window.orbit.setZoom({ id: tab.id, factor: z }).catch(() => {});
-  if (!desktopRuntime) $('#mainContent').style.zoom = String(z);
-  updateStatus();
-  save();
-  toast(`Zoom ${Math.round(z * 100)}%`);
-}
-
-/* ---------- desktop bridge ---------- */
-function syncBounds() {
-  if (!desktopRuntime) return;
-  const tab = activeTab();
-  const showingPage = app.view === 'page' && Boolean(tab.url);
-  window.orbit.setVisible(showingPage).catch(() => {});
-  if (!showingPage) return;
-  const rect = $('#mainContent').getBoundingClientRect();
-  window.orbit.setBounds({ x: Math.round(rect.left), y: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height) }).catch(() => {});
-}
-
-function initDesktop() {
-  window.orbit.setShields(Boolean(app.settings.shields)).catch(() => {});
-  window.orbit.getShields().then(s => {
-    if (!s) return;
-    app.shieldStats.total = s.total || 0;
-    updateChrome(); updateStatus();
-    if (!$('#shieldsPanel').hidden) renderShields();
-  }).catch(() => {});
-  window.orbit.onState(state => {
-    if (!state) return;
-    const tab = app.tabs.find(t => t.id === state.id);
-    if (!tab) return;
-    const hadUrl = Boolean(tab.url);
-    if (state.url) {
-      tab.url = state.url;
-      tab.live = true;
-      if (state.title && state.title !== 'New tab') tab.title = state.title;
-    }
-    tab.loading = Boolean(state.loading);
-    tab.canGoBack = Boolean(state.canGoBack);
-    tab.canGoForward = Boolean(state.canGoForward);
-    if (tab.url && !tab.isPrivate) {
-      if (!hadUrl) recordHistory(tab); else updateHistoryTitle(tab);
-    }
-    if (state.error && tab.id === app.activeTabId) {
-      tab.loading = false;
-      toast(`Could not load ${state.url || 'that page'}`);
-    }
-    if (tab.id === app.activeTabId) {
-      if (app.view === 'page') {
-        omnibox.value = tab.url || omnibox.value;
-        if (!tab.isSearch) $('#mainContent').innerHTML = pageMarkup(tab);
-      }
-      renderTabs(); updateChrome(); updateStatus();
-      if (app.view === 'home') renderActivity();
-      if (app.view === 'page') syncBounds();
-    } else renderTabs();
-    if (!$('#shieldsPanel').hidden) renderShields();
-    save();
-  });
-  window.orbit.onFindResult(res => {
-    if (res && res.id === app.activeTabId && app.findOpen) {
-      $('#findCount').textContent = res.matches ? `${res.active}/${res.matches}` : 'No matches';
-    }
-  });
-  window.orbit.onShield(ev => {
-    if (!ev) return;
-    if (typeof ev.total === 'number') app.shieldStats.total = ev.total;
-    if (ev.site) app.shieldStats.bySite[ev.site] = ev.siteCount || 0;
-    updateChrome(); updateStatus();
-    if (!$('#shieldsPanel').hidden) renderShields();
-  });
-  window.orbit.onOpenUrl(payload => {
-    const url = typeof payload === 'string' ? payload : payload && payload.url;
-    if (url) openInNewTab(url);
-  });
-  addEventListener('resize', syncBounds);
-}
-
 /* ---------- actions ---------- */
 const ACTIONS = {
-  'new-tab': () => addTab(),
+  'new-tab': () => { closePopover(); addTab(); },
   'select-tab': d => selectTab(Number(d.id)),
-  'pin-tab': d => togglePin(Number(d.id)),
   'close-tab': d => closeTab(Number(d.id)),
-  'switch-space': d => switchSpace(d.id),
-  'add-space': () => openSpaceDialog(),
-  'show-view': d => showView(d.view),
-  'new-private': () => addTab({ isPrivate: true, title: 'New private tab', silent: true }),
-  'open-url': d => openUrl(d.url, d.title),
-  'open-entry': d => openUrl(d.url, d.title),
-  'go-home': () => goHome(),
-  'toggle-focus': () => toggleFocus(),
-  'toggle-sidebar': () => toggleSidebar(),
-  'set-accent': d => setAccent(d.id),
-  'toggle-shields': () => toggleShields(),
-  'toggle-shields-panel': () => toggleShieldsPanel(),
-  'close-shields': () => closeShields(),
-  'toggle-https': () => toggleHttps(),
-  'forget-site': d => forgetSite(d.host),
+  'open-url': d => { closePopover(); openUrl(d.url, d.title); },
+  'remove-quick': d => { app.quickLinks = app.quickLinks.filter(l => l.id !== d.id); render(); toast('Site removed'); },
+  'add-quick': () => openQuickDialog(),
+  'go-newtab': () => goNewTab(),
+  'show-view': d => { closePopover(); showView(d.view); },
+  'new-private': () => { closePopover(); addTab({ isPrivate: true, title: 'New private tab', silent: true }); },
+  'set-accent': d => { const a = ACCENTS.find(x => x.id === d.id); if (!a) return; app.settings.accent = a.id; applyAccent(); render(); toast(`${a.name} theme`); },
+  'toggle-shields': () => { app.settings.shields = !app.settings.shields; if (desktopRuntime) window.orbit.setShields(app.settings.shields).catch(() => {}); render(); toast(app.settings.shields ? 'Shields are up' : 'Shields are off'); },
+  'toggle-https': () => { app.settings.httpsOnly = !app.settings.httpsOnly; render(); toast(app.settings.httpsOnly ? 'HTTPS only is on' : 'HTTPS only is off'); },
+  'forget-site': d => {
+    if (!d.host) return;
+    app.history = app.history.filter(h => h.host !== d.host);
+    const tab = activeTab();
+    if (desktopRuntime && tab.url) { try { window.orbit.forgetSite(new URL(tab.url).origin).catch(() => {}); } catch { /* ignore */ } }
+    render();
+    toast(`Forgot ${d.host}`);
+  },
   'clear-data': () => confirmClearData(),
   'delete-history': d => { app.history = app.history.filter(h => h.id !== d.id); render(); toast('History entry removed'); },
   'clear-history': () => { if (!app.history.length) return; app.history = []; render(); toast('History cleared'); },
   'delete-bookmark': d => { app.bookmarks = app.bookmarks.filter(b => b.id !== d.id); render(); toast('Bookmark removed'); },
-  'delete-space': d => deleteSpace(d.id),
-  'remove-quick': d => { app.quickLinks = app.quickLinks.filter(l => l.id !== d.id); render(); toast('Quick link removed'); },
-  'add-quick': () => openQuickDialog(),
+  'import-engine': () => openEngineDialog(),
+  'remove-engine': d => {
+    app.customEngines = app.customEngines.filter(e => e.id !== d.id);
+    if (app.settings.engine === d.id) app.settings.engine = 'duckduckgo';
+    render();
+    toast('Search engine removed');
+  },
+  'open-store': () => { closePopover(); openInNewTab(CHROME_STORE, 'Chrome Web Store'); },
+  'open-extensions': () => { closePopover(); showView('newtab'); openPopover('extensions'); },
+  'load-extension': async () => {
+    if (!desktopRuntime) { toast('Loading extensions works in the desktop app'); return; }
+    try {
+      const res = await window.orbit.loadExtension();
+      if (res && res.cancelled) return;
+      app.extensions = (res && Array.isArray(res.list)) ? res.list : app.extensions;
+      if (res && res.error) toast('Could not load extension: ' + res.error);
+      else toast('Extension loaded');
+      renderExtensionsPanel();
+    } catch { toast('Could not load extension'); }
+  },
+  'remove-extension': async d => {
+    if (!desktopRuntime) return;
+    try {
+      const res = await window.orbit.removeExtension(d.id);
+      app.extensions = (res && Array.isArray(res.list)) ? res.list : app.extensions.filter(e => e.id !== d.id);
+      renderExtensionsPanel();
+      toast('Extension removed');
+    } catch { toast('Could not remove extension'); }
+  },
+  'find': () => openFind(),
+  'zoom-in': () => changeZoom(0.1),
+  'zoom-out': () => changeZoom(-0.1),
+  'zoom-reset': () => changeZoom(0),
+  'close-popover': () => closePopover(),
   'close-dialog': () => closeDialog(),
 };
 
 function onDocumentClick(e) {
   if (e.target === $('#dialog')) { closeDialog(); return; }
+  const inPopover = e.target.closest('.popover');
   const el = e.target.closest('[data-action]');
-  if (!el) return;
-  const fn = ACTIONS[el.dataset.action];
+  if (!el) {
+    if (openPopoverName && !inPopover && !e.target.closest('#shieldsButton, #extensionsButton, #menuButton')) closePopover();
+    return;
+  }
+  const action = el.dataset.action;
+  if (action === 'select-tab' && e.target.closest('.tab-close')) return;
+  const fn = ACTIONS[action];
   if (!fn) return;
   e.preventDefault();
   fn(el.dataset, el);
@@ -780,22 +504,18 @@ function onKeydown(e) {
   const mod = e.ctrlKey || e.metaKey;
   const key = e.key.toLowerCase();
   if (key === 'escape') {
-    if (!$('#palette').hidden) { closePalette(); return; }
     if (!$('#dialog').hidden) { closeDialog(); return; }
-    if (!$('#shieldsPanel').hidden) { closeShields(); return; }
+    if (openPopoverName) { closePopover(); return; }
     if (app.findOpen) { closeFind(); return; }
     if (!$('#suggestions').hidden) closeSuggestions();
     return;
   }
-  if (mod && key === 'k') { e.preventDefault(); if ($('#palette').hidden) openPalette(); else closePalette(); return; }
   if (mod && key === 'l') { e.preventDefault(); omnibox.focus(); omnibox.select(); return; }
-  if (mod && e.shiftKey && key === 'f') { e.preventDefault(); toggleFocus(); return; }
   if (mod && key === 'f') { e.preventDefault(); openFind(); return; }
-  if (!$('#palette').hidden || !$('#dialog').hidden) return;
+  if (!$('#dialog').hidden) return;
   if (mod && key === 't') { e.preventDefault(); if (e.shiftKey) reopenClosedTab(); else addTab(); return; }
   if (mod && key === 'w') { e.preventDefault(); closeTab(app.activeTabId); return; }
   if (mod && key === 'd') { e.preventDefault(); toggleBookmark(); return; }
-  if (mod && key === 'b') { e.preventDefault(); toggleSidebar(); return; }
   if ((mod && key === 'r') || e.key === 'F5') { e.preventDefault(); reloadPage(); return; }
   if (mod && e.shiftKey && key === 'p') { e.preventDefault(); ACTIONS['new-private'](); return; }
   if (mod && key === 'tab') { e.preventDefault(); cycleTab(e.shiftKey ? -1 : 1); return; }
@@ -822,7 +542,7 @@ function initEvents() {
   });
   omnibox.addEventListener('focus', showSuggestions);
   omnibox.addEventListener('input', () => {
-    $('#clearInput').style.display = omnibox.value ? 'block' : 'none';
+    $('#clearInput').style.display = omnibox.value ? 'grid' : 'none';
     showSuggestions();
   });
   omnibox.addEventListener('keydown', e => {
@@ -854,12 +574,11 @@ function initEvents() {
   $('#backButton').addEventListener('click', goBack);
   $('#forwardButton').addEventListener('click', goForward);
   $('#reloadButton').addEventListener('click', reloadPage);
-  $('#homeButton').addEventListener('click', goHome);
+  $('#homeButton').addEventListener('click', goNewTab);
   $('#bookmarkButton').addEventListener('click', toggleBookmark);
-  $('#themeToggle').addEventListener('click', cycleAccent);
-  $('#paletteButton').addEventListener('click', openPalette);
-  $('#zoomLabel').addEventListener('click', () => changeZoom(0));
-  $('#accentLabel').addEventListener('click', cycleAccent);
+  $('#shieldsButton').addEventListener('click', () => openPopover('shields'));
+  $('#extensionsButton').addEventListener('click', () => openPopover('extensions'));
+  $('#menuButton').addEventListener('click', () => openPopover('menu'));
   $('#findInput').addEventListener('input', () => runFind());
   $('#findInput').addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); runFind({ next: true, backwards: e.shiftKey }); }
@@ -867,39 +586,26 @@ function initEvents() {
   $('#findPrev').addEventListener('click', () => runFind({ next: true, backwards: true }));
   $('#findNext').addEventListener('click', () => runFind({ next: true }));
   $('#findClose').addEventListener('click', closeFind);
-  $('#paletteInput').addEventListener('input', e => {
-    paletteState = { items: buildPalette(e.target.value), index: 0 };
-    renderPalette();
-  });
-  $('#paletteInput').addEventListener('keydown', e => {
-    const n = paletteState.items.length;
-    if (e.key === 'ArrowDown' && n) { e.preventDefault(); paletteState.index = (paletteState.index + 1) % n; renderPalette(); }
-    else if (e.key === 'ArrowUp' && n) { e.preventDefault(); paletteState.index = (paletteState.index - 1 + n) % n; renderPalette(); }
-    else if (e.key === 'Enter') { e.preventDefault(); runPaletteItem(paletteState.index); }
-    else if (e.key === 'Tab') e.preventDefault();
-  });
-  $('#paletteList').addEventListener('mousedown', e => {
-    const b = e.target.closest('[data-cmd]');
-    if (!b) return;
-    e.preventDefault();
-    runPaletteItem(Number(b.dataset.cmd));
-  });
-  $('#palette').addEventListener('mousedown', e => { if (e.target === e.currentTarget) closePalette(); });
   document.addEventListener('click', onDocumentClick);
+  document.addEventListener('submit', e => {
+    if (e.target && e.target.id === 'ntpForm') {
+      e.preventDefault();
+      navigate($('#ntpInput').value);
+    }
+  });
   document.addEventListener('change', e => {
     if (e.target && e.target.id === 'engineSelect') {
-      const id = SEARCH_ENGINES[e.target.value] ? e.target.value : 'duckduckgo';
+      const id = e.target.value;
+      if (!BUILTIN_ENGINES[id] && !app.customEngines.some(x => x.id === id)) return;
       app.settings.engine = id;
       render();
       toast(`Search engine: ${engine().name}`);
     }
   });
-  document.addEventListener('input', e => { if (e.target && e.target.id === 'historySearch') filterHistory(e.target.value); });
   document.addEventListener('keydown', onKeydown);
 }
 
 applyAccent();
-applyChromeClasses();
 initEvents();
 if (desktopRuntime) initDesktop();
 selectTab(app.activeTabId);
