@@ -436,6 +436,7 @@ function chooseSuggestion(i) {
 /* ---------- actions ---------- */
 const ACTIONS = {
   'new-tab': () => { closePopover(); addTab(); },
+  'toggle-assistant': () => toggleAssistant(),
   'select-tab': d => selectTab(Number(d.id)),
   'close-tab': d => closeTab(Number(d.id)),
   'open-url': d => { closePopover(); openUrl(d.url, d.title); },
@@ -631,4 +632,5 @@ function initEvents() {
 applyAccent();
 initEvents();
 if (desktopRuntime) initDesktop();
+initAssistant();
 selectTab(app.activeTabId);

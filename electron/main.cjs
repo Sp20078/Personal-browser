@@ -1,9 +1,12 @@
 'use strict';
 
-const { app, BrowserWindow, WebContentsView, ipcMain, session, Menu, dialog } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, Menu, dialog, safeStorage } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { hostOf, isTrackerHost, clamp, parseOpenSearch } = require('../lib/core.js');
+const aiCore = require('../lib/ai-core.js');
+const { createStore } = require('./store.cjs');
+const { createAssistant, createKeyVault } = require('./ai.cjs');
 const { initAutoUpdate } = require('./updater.cjs');
 
 const SMOKE = process.env.ORBIT_SMOKE === '1';
@@ -11,6 +14,7 @@ if (SMOKE) app.setPath('userData', path.join(require('node:os').tmpdir(), 'orbit
 const HOME_URL = `file://${path.join(__dirname, '..', 'index.html')}`;
 const tabs = new Map();
 let mainWindow;
+let assistant = null;
 let activeId = null;
 let shieldsOn = true;
 let blockedTotal = 0;
@@ -232,6 +236,64 @@ async function importSearchEngine(xmlUrl) {
   }
 }
 
+/* ---------- AI assistant ---------- */
+async function readTabForAi(id, { selectionOnly = false } = {}) {
+  const tab = tabFor(id);
+  if (!tab || tab.home || !tab.url) return null;
+  try {
+    const data = await tab.view.webContents.executeJavaScript(`({
+      title: document.title || '',
+      url: location.href || '',
+      selection: String(window.getSelection ? window.getSelection().toString() : ''),
+      text: document.body ? String(document.body.innerText || '') : ''
+    })`, true);
+    const selection = String((data && data.selection) || '');
+    const text = selectionOnly ? selection : String((data && data.text) || '');
+    return {
+      title: String((data && data.title) || tab.title || 'Untitled').slice(0, 200),
+      url: String((data && data.url) || tab.url || ''),
+      selection,
+      text: aiCore.truncateText(text, selectionOnly ? 4000 : 12000)
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function summarizeForUI(input = {}) {
+  if (!assistant) return { ok: false, error: 'The AI assistant is not ready yet.' };
+  const mode = aiCore.MODES.includes(input.mode) ? input.mode : 'summary';
+  const selectionOnly = mode === 'selection';
+  let ids;
+  if (mode === 'tabs') {
+    ids = [...tabs.values()].filter(tab => !tab.home && tab.url).map(tab => tab.id);
+  } else if (Array.isArray(input.tabIds) && input.tabIds.length) {
+    ids = input.tabIds.filter(validId);
+  } else {
+    ids = activeId === null ? [] : [activeId];
+  }
+  const pages = [];
+  for (const id of ids.slice(0, 6)) {
+    const page = await readTabForAi(id, { selectionOnly });
+    if (!page) continue;
+    if (selectionOnly) {
+      if (!page.selection.trim()) continue;
+    } else if (page.text.trim().length < 40) {
+      continue;
+    }
+    pages.push(page);
+  }
+  if (!pages.length) {
+    return { ok: false, error: selectionOnly ? 'Select some text in the page first.' : 'Open a page with text first.' };
+  }
+  return assistant.summarize({
+    mode,
+    pages,
+    question: typeof input.question === 'string' ? input.question.slice(0, 1000) : '',
+    history: input.history
+  });
+}
+
 function registerIpc() {
   ipcMain.handle('orbit:navigate', (_event, { id, url } = {}) => navigateTab(id, url));
   ipcMain.handle('orbit:activate', (_event, { id } = {}) => {
@@ -321,6 +383,10 @@ function registerIpc() {
   ipcMain.handle('orbit:extensions-load', () => loadUnpackedExtension());
   ipcMain.handle('orbit:extensions-remove', (_event, { id } = {}) => removeExtensionById(id));
   ipcMain.handle('orbit:extensions-reload', (_event, { id } = {}) => reloadExtensionById(id));
+  ipcMain.handle('orbit:ai-status', () => (assistant ? assistant.status() : null));
+  ipcMain.handle('orbit:ai-configure', (_event, input = {}) => (assistant ? assistant.configure(input || {}) : { ok: false, error: 'The AI assistant is not ready yet.' }));
+  ipcMain.handle('orbit:ai-clear-key', () => (assistant ? assistant.clearKey() : { ok: false, error: 'The AI assistant is not ready yet.' }));
+  ipcMain.handle('orbit:ai-summarize', (_event, input = {}) => summarizeForUI(input || {}));
 }
 
 function createWindow() {
@@ -360,6 +426,11 @@ app.whenReady().then(async () => {
   session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => callback());
   installShields(session.defaultSession);
   await loadStoredExtensions();
+  assistant = createAssistant({
+    store: createStore(path.join(app.getPath('userData'), 'orbit-store.json')),
+    vault: createKeyVault({ filePath: path.join(app.getPath('userData'), 'orbit-ai-key.json'), safeStorage }),
+    logger: (...args) => { if (!SMOKE) console.log('[orbit]', ...args); }
+  });
   app.on('web-contents-created', (_event, contents) => contents.on('will-attach-webview', (event) => event.preventDefault()));
   registerIpc();
   createWindow();

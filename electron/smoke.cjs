@@ -57,6 +57,21 @@ async function run({ app, win, session }) {
     check('plus button opens a new tab', nav.afterPlus === nav.start + 1 && nav.plusTab !== 1, JSON.stringify(nav));
     check('home button returns to the start page', nav.homeView, JSON.stringify(nav));
 
+    const ai = await js(`(async () => {
+      const status = await window.orbit.aiStatus();
+      const off = await window.orbit.aiSummarize({ mode: 'summary' });
+      document.getElementById('assistantButton').click();
+      const panel = document.getElementById('aiPanel');
+      const open = !panel.hidden && Boolean(panel.querySelector('#aiProvider')) && Boolean(panel.querySelector('[data-ai="summary"]'));
+      const expanded = document.getElementById('assistantButton').getAttribute('aria-expanded');
+      panel.querySelector('[data-ai="close"]').click();
+      const closed = panel.hidden;
+      return { provider: status && status.provider, configured: status && status.configured, providers: status && status.providers ? status.providers.length : 0, offOk: off && off.ok, offError: off && off.error, open, expanded, closed };
+    })()`);
+    check('AI status starts off without a key', ai.provider === 'none' && ai.configured === false && ai.providers >= 4, JSON.stringify(ai));
+    check('AI summarize refuses while off', ai.offOk === false && /AI is off/.test(ai.offError || ''), JSON.stringify(ai));
+    check('assistant panel opens and closes', ai.open && ai.expanded === 'true' && ai.closed, JSON.stringify(ai));
+
     const extDir = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-smoke-ext-'));
     fs.writeFileSync(path.join(extDir, 'manifest.json'), JSON.stringify({
       manifest_version: 3,

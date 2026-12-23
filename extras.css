@@ -25,3 +25,41 @@
 .wp-swatch:hover{border-color:var(--accent);color:var(--text)}
 .wp-swatch.active{border-color:var(--accent);color:var(--text);box-shadow:0 0 0 2px var(--accent-soft)}
 .wp-preview{display:block;height:56px;border-radius:7px;border:1px solid var(--line-soft);background-size:cover;background-position:center}
+
+/* AI assistant side panel. It sits next to the page, so the existing layout stays the same. */
+.content{display:flex}
+#mainContent{flex:1;min-width:0}
+#assistantButton.on{background:var(--accent-soft);color:var(--accent)}
+.ai-panel{width:340px;flex-shrink:0;display:flex;flex-direction:column;min-height:0;background:var(--surface);border-left:1px solid var(--line);color:var(--text)}
+.ai-head{display:flex;align-items:center;gap:8px;padding:10px 10px 8px;border-bottom:1px solid var(--line-soft);flex-shrink:0}
+.ai-mark{width:28px;height:28px;flex-shrink:0;display:grid;place-items:center;border-radius:8px;background:var(--accent-soft);color:var(--accent);font-size:15px}
+.ai-head div{flex:1;min-width:0;display:flex;flex-direction:column}
+.ai-head strong{font-size:13px}
+.ai-head small{font:10px var(--mono);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ai-body{flex:1;min-height:0;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:8px}
+.ai-setup{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}
+.ai-setup .field{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--muted)}
+.ai-setup .field[hidden]{display:none}
+.ai-setup input,.ai-setup select{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--text);font-size:12px;outline:0}
+.ai-setup input:focus,.ai-setup select:focus{border-color:var(--accent)}
+.ai-row{display:flex;gap:6px;flex-wrap:wrap}
+.ai-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ai-actions .btn{padding:6px 9px;font-size:11px}
+.ai-hint{font-size:11px;line-height:1.5;color:var(--dim);margin:0}
+.ai-busy{font-size:11px;color:var(--muted)}
+.ai-messages{display:flex;flex-direction:column;gap:8px}
+.ai-msg{padding:8px 10px;border-radius:10px;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.ai-msg strong{display:block;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-bottom:3px}
+.ai-msg.user{background:var(--surface-2);align-self:flex-end;max-width:92%}
+.ai-msg.assistant{background:var(--bg);border:1px solid var(--line-soft)}
+.ai-source{margin-top:6px;padding-top:6px;border-top:1px solid var(--line-soft);font-size:11px;display:flex;flex-direction:column;align-items:flex-start;gap:2px}
+.ai-link{border:0;background:none;padding:0;color:var(--accent);font-size:11px;text-align:left;overflow-wrap:anywhere}
+.ai-link:hover{text-decoration:underline}
+.ai-error{color:var(--red);font-size:11px;margin:0;line-height:1.5;overflow-wrap:anywhere}
+.ai-error[hidden]{display:none}
+.ai-foot{flex-shrink:0;padding:8px 10px 10px;border-top:1px solid var(--line-soft);display:flex;flex-direction:column;gap:6px}
+.ai-form{display:flex;gap:6px}
+.ai-form input{flex:1;min-width:0;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);outline:0;font-size:12px}
+.ai-form input:focus{border-color:var(--accent)}
+.ai-foot-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+@media(max-width:760px){.ai-panel{position:absolute;top:0;right:0;bottom:0;z-index:30;width:min(360px,100%);box-shadow:-12px 0 40px rgba(0,0,0,.45)}}
