@@ -6,7 +6,7 @@ Orbit is a small personal browser. It has a compact, Brave-style window: a horiz
 
 Grab a ready build from the [Releases](https://github.com/Sp20078/Personal-browser/releases) page:
 
-- **Windows** — run `Orbit-Setup-2.1.0-win-x64.exe` to install Orbit with a Start menu and desktop shortcut. `Orbit-2.1.0-win-x64.exe` is a portable copy that runs without installing. The builds are not code-signed, so Windows SmartScreen may ask you to confirm.
+- **Windows** — run `Orbit-Setup-2.1.0-x64.exe` to install Orbit with a Start menu and desktop shortcut. `Orbit-2.1.0-win-x64.exe` is a portable copy that runs without installing. The builds are not code-signed, so Windows SmartScreen may ask you to confirm.
 - **Linux** — download `Orbit-2.1.0-linux-x86_64.AppImage`, make it executable (`chmod +x Orbit-2.1.0-linux-x86_64.AppImage`), then run it. If FUSE is missing, start it with `./Orbit-2.1.0-linux-x86_64.AppImage --appimage-extract-and-run`.
 
 The installers are made by electron-builder. To build them yourself:
