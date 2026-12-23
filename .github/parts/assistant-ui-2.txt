@@ -1,0 +1,172 @@
+function renderAssistantPanel() {
+  const panel = $('#aiPanel');
+  if (!panel) return;
+  const st = assistantState.status;
+  const desktop = assistantDesktop();
+  const providers = st && Array.isArray(st.providers) && st.providers.length ? st.providers : ASSISTANT_FALLBACK_PROVIDERS;
+  const current = st ? st.provider : 'none';
+  const providerOptions = providers
+    .map(p => `<option value="${esc(p.id)}"${p.id === current ? ' selected' : ''}>${esc(p.name)}</option>`)
+    .join('');
+  const showBaseUrl = current === 'custom';
+  const setup = assistantState.settingsOpen ? `<div class="ai-setup">
+      <label class="field"><span>Provider</span><select id="aiProvider">${providerOptions}</select></label>
+      <label class="field"><span>Model</span><input id="aiModel" value="${esc(st ? st.model : '')}" placeholder="Model name" autocomplete="off" spellcheck="false"></label>
+      <label class="field" id="aiBaseUrlField"${showBaseUrl ? '' : ' hidden'}><span>Provider address</span><input id="aiBaseUrl" value="${esc(st ? st.baseUrl : '')}" placeholder="https://example.com/v1" autocomplete="off" spellcheck="false"></label>
+      <label class="field"><span>API key</span><input id="aiKey" type="password" placeholder="${st && st.hasKey ? 'Key saved. Type a new key to replace it.' : 'Paste a key (not needed for Ollama)'}" autocomplete="off" spellcheck="false"></label>
+      <div class="ai-row">
+        <button class="btn primary" type="button" data-ai="save-settings">Save</button>
+        ${st && st.hasKey ? '<button class="btn" type="button" data-ai="clear-key">Clear saved key</button>' : ''}
+      </div>
+      <p class="ai-hint">The key stays in the desktop app and is never added to web pages. Page text goes to your provider only when you ask.</p>
+    </div>` : '';
+  const disabled = assistantState.busy || !desktop ? ' disabled' : '';
+  panel.innerHTML = `<div class="ai-head">
+      <span class="ai-mark" aria-hidden="true">✦</span>
+      <div><strong>Orbit AI</strong><small id="aiStatusLine">${esc(assistantStatusLine(st, desktop))}</small></div>
+      <button class="icon-close" type="button" data-ai="settings" aria-label="AI settings" aria-expanded="${assistantState.settingsOpen}" title="AI settings">⚙</button>
+      <button class="icon-close" type="button" data-ai="close" aria-label="Close assistant" title="Close">×</button>
+    </div>
+    <div class="ai-body" id="aiBody">
+      ${setup}
+      <div class="ai-actions">
+        ${ASSISTANT_QUICK.map(q => `<button class="btn" type="button" data-ai="${q.mode}"${disabled}>${esc(q.label)}</button>`).join('')}
+        ${assistantState.busy ? '<span class="ai-busy" role="status">Thinking…</span>' : ''}
+      </div>
+      <p class="ai-error" id="aiError" role="alert" hidden></p>
+      <div class="ai-messages" id="aiMessages" aria-live="polite"></div>
+      ${!desktop ? '<p class="ai-hint">The AI assistant works in the desktop app (npm start).</p>' : ''}
+    </div>
+    <div class="ai-foot">
+      <form class="ai-form" id="aiForm">
+        <input id="aiQuestion" placeholder="Ask about this page" aria-label="Ask about this page" autocomplete="off"${disabled}>
+        <button class="btn primary" type="submit"${disabled}>Ask</button>
+      </form>
+      <div class="ai-foot-row">
+        <span class="ai-hint">AI answers can be wrong. Check the source.</span>
+        <button class="btn" type="button" data-ai="new-chat" title="New chat">New chat</button>
+      </div>
+    </div>`;
+  renderAssistantMessages();
+  const providerSelect = $('#aiProvider');
+  if (providerSelect) providerSelect.addEventListener('change', () => {
+    const field = $('#aiBaseUrlField');
+    if (field) field.hidden = providerSelect.value !== 'custom';
+  });
+}
+
+async function saveAssistantSettings() {
+  if (!assistantDesktop()) return;
+  const provider = $('#aiProvider') ? $('#aiProvider').value : 'none';
+  const model = $('#aiModel') ? $('#aiModel').value.trim() : '';
+  const baseUrl = $('#aiBaseUrl') ? $('#aiBaseUrl').value.trim() : '';
+  const apiKey = $('#aiKey') ? $('#aiKey').value.trim() : '';
+  try {
+    const res = await window.orbit.aiConfigure({ provider, model, baseUrl, apiKey: apiKey || undefined });
+    if (!res || !res.ok) {
+      assistantState.error = (res && res.error) || 'Could not save the AI settings.';
+      renderAssistantMessages();
+      return;
+    }
+    assistantState.status = res.status || assistantState.status;
+    assistantState.settingsOpen = false;
+    assistantState.error = '';
+    renderAssistantPanel();
+    toast('AI settings saved');
+  } catch {
+    assistantState.error = 'Could not save the AI settings.';
+    renderAssistantMessages();
+  }
+}
+
+async function clearAssistantKey() {
+  if (!assistantDesktop()) return;
+  try {
+    const res = await window.orbit.aiClearKey();
+    assistantState.status = (res && res.status) || assistantState.status;
+    assistantState.error = '';
+    renderAssistantPanel();
+    toast('Saved AI key cleared');
+  } catch {
+    assistantState.error = 'Could not clear the key.';
+    renderAssistantMessages();
+  }
+}
+
+async function runAssistant(mode, question) {
+  if (assistantState.busy) return;
+  if (!assistantDesktop()) {
+    assistantState.error = 'The AI assistant works in the desktop app (npm start).';
+    renderAssistantMessages();
+    return;
+  }
+  const q = String(question || '').trim();
+  if (mode === 'ask' && !q) return;
+  const label = mode === 'ask' ? q : (ASSISTANT_PROMPTS[mode] || 'Summarize this page');
+  const history = assistantState.messages.map(m => ({ role: m.role, content: m.text }));
+  assistantState.messages.push({ role: 'user', text: label });
+  assistantState.busy = true;
+  assistantState.error = '';
+  renderAssistantPanel();
+  try {
+    const res = await window.orbit.aiSummarize({ mode, question: mode === 'ask' ? q : '', history });
+    if (res && res.ok) assistantState.messages.push({ role: 'assistant', text: res.text, source: res.source });
+    else assistantState.error = (res && res.error) || 'The AI request failed.';
+  } catch {
+    assistantState.error = 'The AI request failed. Check your connection and settings.';
+  }
+  assistantState.busy = false;
+  if (!assistantState.open) return;
+  renderAssistantPanel();
+  const input = $('#aiQuestion');
+  if (input) input.focus();
+}
+
+function initAssistant() {
+  const panel = $('#aiPanel');
+  if (!panel) return;
+  panel.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-ai]');
+    if (!el) return;
+    e.preventDefault();
+    const act = el.dataset.ai;
+    if (act === 'close') {
+      toggleAssistant(false);
+      const btn = $('#assistantButton');
+      if (btn) btn.focus();
+    } else if (act === 'settings') {
+      assistantState.settingsOpen = !assistantState.settingsOpen;
+      renderAssistantPanel();
+    } else if (act === 'save-settings') {
+      saveAssistantSettings();
+    } else if (act === 'clear-key') {
+      clearAssistantKey();
+    } else if (act === 'new-chat') {
+      assistantState.messages = [];
+      assistantState.error = '';
+      renderAssistantPanel();
+      const input = $('#aiQuestion');
+      if (input) input.focus();
+    } else if (act === 'open-source') {
+      const url = el.dataset.url;
+      if (url) openInNewTab(url, el.dataset.title || url);
+      toggleAssistant(false);
+    } else if (ASSISTANT_QUICK.some(q => q.mode === act)) {
+      runAssistant(act);
+    }
+  });
+  panel.addEventListener('submit', (e) => {
+    if (e.target && e.target.id === 'aiForm') {
+      e.preventDefault();
+      const input = $('#aiQuestion');
+      const q = input ? input.value.trim() : '';
+      if (q) runAssistant('ask', q);
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !assistantState.open) return;
+    const dlg = $('#dialog');
+    if (dlg && !dlg.hidden) return;
+    toggleAssistant(false);
+  });
+}
