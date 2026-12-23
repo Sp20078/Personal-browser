@@ -16,7 +16,7 @@ test('toolbar has a plus button for new tabs and a home button for the start pag
   assert.match(html, /<link rel="stylesheet" href="extras\.css">/);
   assert.ok(html.indexOf('styles.css') < html.indexOf('extras.css'), 'extras.css loads after styles.css');
   const app = read('app.js');
-  assert.match(app, /\$\(\('#homeButton'\)\.addEventListener\('click', goNewTab\)/);
+  assert.match(app, /\$\('#homeButton'\)\.addEventListener\('click', goNewTab\)/);
   assert.match(app, /'new-tab':\s*\(\) => \{ closePopover\(\); addTab\(\); \}/);
 });
 
