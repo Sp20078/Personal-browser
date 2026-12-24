@@ -196,7 +196,7 @@ Ways to save:
 - **Image**: right-click an image on a page and pick **Save image to memory**. The image is downloaded (or decoded from a page data URL) and saved as a file in `orbit-memory/` in Electron's user data folder. Images must be 3 MB or smaller and one of PNG, JPEG, GIF, WebP, SVG, AVIF or BMP.
 - **Note**: type in the quick note box in the Memory view and click **Add note**.
 
-Each saved item has a title, a note, tags and an optional collection. Open **Edit note, tags and collection** on an item to change them. Create collections and click a collection or tag chip to filter the list. The search box matches all words in a query and ranks matches in this order: title, tags, note, address, page text.
+Each saved item has a title, a note, tags and an optional collection. Open **Edit note, tags and collection** on an item to change them. The form stays open after **Save**. Use the × button on an item row to remove the item. Create collections and click a collection or tag chip to filter the list. The search box matches all words in a query and ranks matches in this order: title, tags, note, address, page text.
 
 **Export JSON** (in the Memory view) opens a save dialog and writes a file with `format: "orbit-memory"`, `version: 1`, the collections and the items. Saved images are included inside the export as base64 `dataUrl` values.
 

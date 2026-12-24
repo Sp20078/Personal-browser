@@ -38,6 +38,15 @@ test('memory view is wired into the existing layout', () => {
   assert.match(view, /Note already in memory/);
   assert.match(view, /image: 'Image'/);
   assert.match(view, /already in memory`/);
+  assert.equal((view.match(/data-memory="delete"/g) || []).length, 1, 'one delete control per item');
+  assert.equal(view.includes('mem-open'), false, 'no separate Open page button');
+  assert.equal(css.includes('.mem-open'), false);
+  assert.match(view, /memoryState\.openEdit/);
+  assert.match(view, /data-edit-id=/);
+  assert.match(view, /details\.open/);
+  assert.match(view, /function memoryShowError\(/);
+  assert.match(view, /memoryShowError\(''\)/);
+  assert.match(view, /Write something first\./);
 });
 
 test('memory bridge uses main-process IPC and a dedicated image folder', () => {

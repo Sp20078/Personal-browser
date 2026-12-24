@@ -99,4 +99,3 @@
 .mem-form .field{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--muted)}
 .mem-form input,.mem-form textarea,.mem-form select{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--text);font-size:12px;font-family:inherit;outline:0;resize:vertical}
 .mem-form input:focus,.mem-form textarea:focus,.mem-form select:focus{border-color:var(--accent)}
-.mem-open{align-self:flex-start;padding:5px 10px;font-size:11px}
