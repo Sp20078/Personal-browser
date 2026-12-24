@@ -1,0 +1,24 @@
+name: Apply memory fixes
+on:
+  workflow_dispatch:
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Rebuild files from parts
+        run: node .github/parts/apply.cjs
+      - name: Test
+        run: npm test
+      - name: Commit and push
+        run: |
+          git config user.name byteforge
+          git config user.email saiyampatil88@gmail.com
+          git add README.md lib/memory-core.js lib/memory-ui.js lib/page-menu.js electron/main.cjs electron/memory.cjs electron/tab-preload.cjs tests/memory-core.test.cjs tests/memory-ui.test.cjs tests/memory.test.cjs
+          git commit -m "Fix Memory view thumbnails, duplicate saves, note text and right-click menu"
+          git push origin HEAD:main
