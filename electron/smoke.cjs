@@ -95,7 +95,7 @@ async function run({ app, win, session }) {
         }
         await wait(300);
         const selection = await window.orbit.memorySaveSelection();
-        const image = await window.orbit.memorySaveImage({ src: gif, title: 'Smoke image', url: base });
+        const image = await window.orbit.memorySaveImage({ src: '${gif}', title: 'Smoke image', url: base });
         const note = await window.orbit.memoryAddNote({ text: 'Smoke note about orbit memory' });
         const col = await window.orbit.memoryAddCollection('Smoke collection');
         const colId = col.collection ? col.collection.id : '';
