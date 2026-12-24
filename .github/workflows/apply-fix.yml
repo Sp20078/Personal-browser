@@ -1,0 +1,22 @@
+name: Apply smoke fix
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fix
+        run: node .github/fix-smoke.cjs
+      - name: Commit
+        run: |
+          git config user.name "byteforge"
+          git config user.email "saiyampatil88@gmail.com"
+          git add electron/smoke.cjs
+          git commit -m "Use the correct preload name for removing a smoke collection"
+          git push origin HEAD:main

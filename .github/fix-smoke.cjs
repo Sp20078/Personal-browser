@@ -1,0 +1,10 @@
+'use strict';
+const fs = require('node:fs');
+const file = 'electron/smoke.cjs';
+let text = fs.readFileSync(file, 'utf8');
+const from = 'memoryCollectionRemove';
+const to = 'memoryRemoveCollection';
+if (text.split(from).length !== 2) throw new Error('anchor count ' + (text.split(from).length - 1));
+text = text.replace(from, () => to);
+fs.writeFileSync(file, text);
+console.log('smoke fix ok');
