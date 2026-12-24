@@ -1,0 +1,77 @@
+'use strict';
+const fs = require('node:fs');
+function edit(file, pairs) {
+  let text = fs.readFileSync(file, 'utf8');
+  for (const [from, to] of pairs) {
+    if (text.split(from).length !== 2) throw new Error('Anchor count in ' + file + ': ' + (text.split(from).length - 1) + ' for ' + from.slice(0, 60));
+    text = text.replace(from, () => to);
+  }
+  fs.writeFileSync(file, text);
+}
+const L = [];
+const add = (s) => L.push(s);
+add('');
+add("    const http = require('node:http');");
+add("    const gif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';");
+add("    const pageHtml = '<!doctype html><html><head><title>Orbit Memory Test</title></head><body><h1>Memory smoke page</h1><p id=\"pick\">Orbit keeps a local copy of this page text so you can find it later.</p><img alt=\"dot\" src=\"' + gif + '\"><script>window.addEventListener(\"load\", () => { const range = document.createRange(); range.selectNodeContents(document.getElementById(\"pick\")); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(range); });</script></body></html>';");
+add("    const server = http.createServer((req, res) => {");
+add("      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });");
+add("      res.end(pageHtml);");
+add("    });");
+add("    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));");
+add("    const memPort = server.address().port;");
+add("    try {");
+add("      const mem = await js(`(async () => {");
+add("        const wait = (ms) => new Promise(r => setTimeout(r, ms));");
+add("        const activeId = app.activeTabId;");
+add("        const base = 'http://127.0.0.1:' + ${memPort} + '/';");
+add("        await window.orbit.navigate({ id: activeId, url: base });");
+add("        let page = { ok: false };");
+add("        for (let i = 0; i < 40; i++) {");
+add("          page = await window.orbit.memorySavePage();");
+add("          if (page.ok) break;");
+add("          await wait(150);");
+add("        }");
+add("        await wait(300);");
+add("        const selection = await window.orbit.memorySaveSelection();");
+add("        const image = await window.orbit.memorySaveImage({ src: gif, title: 'Smoke image', url: base });");
+add("        const note = await window.orbit.memoryAddNote({ text: 'Smoke note about orbit memory' });");
+add("        const col = await window.orbit.memoryAddCollection('Smoke collection');");
+add("        const colId = col.collection ? col.collection.id : '';");
+add("        const updated = await window.orbit.memoryUpdate({ id: page.item && page.item.id, note: 'Important page note', tags: 'smoke, orbit , #Smoke', collectionId: colId });");
+add("        const list = await window.orbit.memoryList();");
+add("        const found = OrbitMemory.searchItems(list.items, 'orbit', { collectionId: colId });");
+add("        const imageData = image.item ? await window.orbit.memoryImage(image.item.id) : '';");
+add("        const exported = await window.orbit.memoryExportData();");
+add("        const parsed = JSON.parse(exported.json || '{}');");
+add("        document.getElementById('memoryButton').click();");
+add("        const view = document.getElementById('mainContent');");
+add("        let open = false;");
+add("        for (let i = 0; i < 30 && !open; i++) {");
+add("          open = Boolean(view.querySelector('#memorySearch')) && Boolean(view.querySelector('[data-memory=\"export\"]')) && Boolean(view.querySelector('.mem-item'));");
+add("          if (!open) await wait(100);");
+add("        }");
+add("        const ids = [page.item && page.item.id, selection.item && selection.item.id, image.item && image.item.id, note.item && note.item.id].filter(Boolean);");
+add("        return { pageOk: page.ok, pageKind: page.item && page.item.kind, selOk: selection.ok, selKind: selection.item && selection.item.kind, imgOk: image.ok, imgData: imageData.slice(0, 14), noteOk: note.ok, colOk: col.ok, updOk: updated.ok, tags: updated.item && updated.item.tags, note: updated.item && updated.item.note, items: list.items.length, found: found.length, exportedFormat: parsed.format, exportedItems: (parsed.items || []).length, exportedImage: (parsed.items || []).some(i => i.kind === 'image' && i.image && String(i.image.dataUrl || '').startsWith('data:image/')), open, ids, activeId };");
+add("      })()`);");
+add("      check('memory saves a page from the live tab', mem.pageOk === true && mem.pageKind === 'page', JSON.stringify(mem));");
+add("      check('memory saves a selection and an image', mem.selOk === true && mem.selKind === 'selection' && mem.imgOk === true && mem.imgData === 'data:image/gif', JSON.stringify(mem));");
+add("      check('memory adds notes, tags and collections', mem.noteOk === true && mem.colOk === true && mem.updOk === true && Array.isArray(mem.tags) && mem.tags.length === 2 && mem.note === 'Important page note', JSON.stringify(mem));");
+add("      check('memory search finds the saved page', mem.found >= 1 && mem.items >= 4, JSON.stringify(mem));");
+add("      check('memory export includes items and the saved image', mem.exportedFormat === 'orbit-memory' && mem.exportedItems >= 4 && mem.exportedImage === true, JSON.stringify(mem));");
+add("      check('memory view opens in the page area', mem.open === true, JSON.stringify(mem));");
+add("      await js(`(async () => {");
+add("        for (const id of ${JSON.stringify(mem.ids)}) await window.orbit.memoryRemove(id);");
+add("        const list = await window.orbit.memoryList();");
+add("        for (const c of list.collections) { if (c.name === 'Smoke collection') await window.orbit.memoryCollectionRemove(c.id); }");
+add("        await window.orbit.home(${Number(mem.activeId) || 1});");
+add("      })()`);");
+add("    } finally {");
+add("      server.close();");
+add("    }");
+add('');
+const block = L.join('\n');
+edit('electron/smoke.cjs', [
+  ["    check('assistant panel opens and closes', ai.open && ai.expanded === 'true' && ai.closed, JSON.stringify(ai));\n", "    check('assistant panel opens and closes', ai.open && ai.expanded === 'true' && ai.closed, JSON.stringify(ai));\n" + block],
+]);
+console.log('memory smoke patch ok');
