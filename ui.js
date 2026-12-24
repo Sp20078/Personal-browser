@@ -167,6 +167,7 @@ function renderMain() {
   if (app.view === 'page') { main.className = 'page page-view'; main.innerHTML = pageMarkup(activeTab()); }
   else if (app.view === 'history') { main.className = 'page view'; main.innerHTML = historyMarkup(); }
   else if (app.view === 'bookmarks') { main.className = 'page view'; main.innerHTML = bookmarksMarkup(); }
+  else if (app.view === 'memory') { main.className = 'page view'; main.innerHTML = renderMemoryView(); memoryAfterRender(); }
   else if (app.view === 'settings') { main.className = 'page view'; main.innerHTML = settingsMarkup(); }
   else { main.className = 'page newtab wp-' + (app.settings.wallpaper || 'none'); main.innerHTML = newTabMarkup(); }
 }
@@ -275,6 +276,7 @@ function renderMenuPanel() {
     <div class="menu-sep"></div>
     <button class="menu-item" type="button" data-action="show-view" data-view="history"><span>◷</span>History</button>
     <button class="menu-item" type="button" data-action="show-view" data-view="bookmarks"><span>★</span>Bookmarks</button>
+    <button class="menu-item" type="button" data-action="show-view" data-view="memory"><span>▤</span>Memory</button>
     <button class="menu-item" type="button" data-action="find"><span>⌕</span>Find in page<kbd>${MOD}+F</kbd></button>
     <div class="menu-sep"></div>
     <div class="zoom-row"><span>Zoom</span><button class="mini" type="button" data-action="zoom-out" aria-label="Zoom out">−</button><button class="btn" type="button" data-action="zoom-reset" id="zoomLabel" title="Reset zoom" style="padding:3px 8px;min-width:52px">${zoom}%</button><button class="mini" type="button" data-action="zoom-in" aria-label="Zoom in">+</button></div>

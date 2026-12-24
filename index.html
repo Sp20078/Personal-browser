@@ -33,6 +33,7 @@
         <div class="suggestions" id="suggestions" role="listbox" aria-label="Suggestions" hidden></div>
       </form>
       <div class="toolbar-actions">
+        <button class="tool-button" id="memoryButton" type="button" data-action="show-view" data-view="memory" aria-label="Memory" title="Memory">▤</button>
         <button class="tool-button" id="assistantButton" type="button" data-action="toggle-assistant" aria-label="AI assistant" aria-expanded="false" aria-controls="aiPanel" title="AI assistant">✦</button>
         <button class="tool-button shield" id="shieldsButton" type="button" aria-label="Orbit Shields" aria-expanded="false" aria-controls="shieldsPanel" title="Orbit Shields">⬡<span class="badge" id="shieldBadge" hidden>0</span></button>
         <button class="tool-button" id="extensionsButton" type="button" aria-label="Extensions" aria-expanded="false" aria-controls="extensionsPanel" title="Extensions">⊞</button>
@@ -64,9 +65,11 @@
   <div class="overlay" id="dialog" role="dialog" aria-modal="true" hidden></div>
 
   <script src="lib/core.js"></script>
+  <script src="lib/memory-core.js"></script>
   <script src="ui.js"></script>
   <script src="bridge.js"></script>
   <script src="lib/assistant-ui.js"></script>
+  <script src="lib/memory-ui.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

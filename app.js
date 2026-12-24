@@ -368,7 +368,7 @@ function toggleBookmark() {
 }
 
 function showView(name) {
-  if (!['newtab', 'history', 'bookmarks', 'settings'].includes(name)) return;
+  if (!['newtab', 'history', 'bookmarks', 'settings', 'memory'].includes(name)) return;
   app.view = name;
   closePopover(); closeSuggestions();
   render();
@@ -633,4 +633,5 @@ applyAccent();
 initEvents();
 if (desktopRuntime) initDesktop();
 initAssistant();
+initMemory();
 selectTab(app.activeTabId);

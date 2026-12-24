@@ -7,6 +7,7 @@ const { hostOf, isTrackerHost, clamp, parseOpenSearch } = require('../lib/core.j
 const aiCore = require('../lib/ai-core.js');
 const { createStore } = require('./store.cjs');
 const { createAssistant, createKeyVault } = require('./ai.cjs');
+const { createMemory } = require('./memory.cjs');
 const { initAutoUpdate } = require('./updater.cjs');
 
 const SMOKE = process.env.ORBIT_SMOKE === '1';
@@ -15,6 +16,7 @@ const HOME_URL = `file://${path.join(__dirname, '..', 'index.html')}`;
 const tabs = new Map();
 let mainWindow;
 let assistant = null;
+let memory = null;
 let activeId = null;
 let shieldsOn = true;
 let blockedTotal = 0;
@@ -83,6 +85,21 @@ function wireTab(tab) {
     const safeUrl = validRemoteUrl(url);
     if (safeUrl) sendToUI('orbit:open-url', { url: safeUrl, fromTab: tab.id });
     return { action: 'deny' };
+  });
+  // Right-click menu: save a page, a selection or an image to memory, or open a link in a new tab.
+  contents.on('context-menu', (_event, params) => {
+    const items = [];
+    if (params.linkURL) {
+      items.push({ label: 'Open link in new tab', click: () => { const safe = validRemoteUrl(params.linkURL); if (safe) sendToUI('orbit:open-url', { url: safe, fromTab: tab.id }); } });
+    }
+    if (params.srcURL) {
+      items.push({ label: 'Save image to memory', click: () => { saveImageFromPage(tab, params.srcURL).catch(() => {}); } });
+    }
+    if (params.selectionText && params.selectionText.trim()) {
+      items.push({ label: 'Save selection to memory', click: () => { saveSelectionFromTab(tab, params.selectionText).catch(() => {}); } });
+    }
+    items.push({ label: 'Save page to memory', click: () => { savePageFromTab(tab).catch(() => {}); } });
+    Menu.buildFromTemplate(items).popup({ window: mainWindow });
   });
 }
 
@@ -294,6 +311,42 @@ async function summarizeForUI(input = {}) {
   });
 }
 
+/* ---------- Personal memory ---------- */
+function activeTabForMemory() {
+  return activeId === null ? undefined : tabs.get(activeId);
+}
+
+function notifyMemory(result) {
+  if (result && result.ok) sendToUI('orbit:memory-changed', {});
+  else sendToUI('orbit:memory-changed', { error: (result && result.error) || 'Could not save to memory.' });
+  return result;
+}
+
+async function savePageFromTab(tab) {
+  if (!memory) return { ok: false, error: 'Memory is not ready yet.' };
+  if (!tab) return { ok: false, error: 'Open a page first.' };
+  const page = await readTabForAi(tab.id, {});
+  if (!page) return { ok: false, error: 'Open a page first.' };
+  if (page.text.trim().length < 40) return { ok: false, error: 'This page has no readable text to save.' };
+  return notifyMemory(await memory.save({ kind: 'page', title: page.title, url: page.url, text: page.text }));
+}
+
+async function saveSelectionFromTab(tab, selectedText) {
+  if (!memory) return { ok: false, error: 'Memory is not ready yet.' };
+  if (!tab) return { ok: false, error: 'Open a page first.' };
+  const page = await readTabForAi(tab.id, { selectionOnly: true });
+  const text = String(selectedText !== undefined ? selectedText : ((page && page.selection) || ''));
+  if (!text.trim()) return { ok: false, error: 'Select some text in the page first.' };
+  return notifyMemory(await memory.save({ kind: 'selection', title: (page && page.title) || tab.title || 'Selection', url: (page && page.url) || tab.url || '', text }));
+}
+
+async function saveImageFromPage(tab, src) {
+  if (!memory) return { ok: false, error: 'Memory is not ready yet.' };
+  if (typeof src !== 'string' || !src.trim()) return { ok: false, error: 'There is no image to save.' };
+  const title = tab && tab.title ? 'Image from ' + tab.title : 'Saved image';
+  return notifyMemory(await memory.save({ kind: 'image', title: title.slice(0, 200), url: (tab && tab.url) || '', imageSrc: src }));
+}
+
 function registerIpc() {
   ipcMain.handle('orbit:navigate', (_event, { id, url } = {}) => navigateTab(id, url));
   ipcMain.handle('orbit:activate', (_event, { id } = {}) => {
@@ -387,6 +440,41 @@ function registerIpc() {
   ipcMain.handle('orbit:ai-configure', (_event, input = {}) => (assistant ? assistant.configure(input || {}) : { ok: false, error: 'The AI assistant is not ready yet.' }));
   ipcMain.handle('orbit:ai-clear-key', () => (assistant ? assistant.clearKey() : { ok: false, error: 'The AI assistant is not ready yet.' }));
   ipcMain.handle('orbit:ai-summarize', (_event, input = {}) => summarizeForUI(input || {}));
+  ipcMain.handle('orbit:memory-list', () => (memory ? memory.list() : { items: [], collections: [] }));
+  ipcMain.handle('orbit:memory-save-page', async (_event, { id } = {}) => savePageFromTab(tabFor(id) || activeTabForMemory()));
+  ipcMain.handle('orbit:memory-save-selection', async (_event, { id } = {}) => saveSelectionFromTab(tabFor(id) || activeTabForMemory()));
+  ipcMain.handle('orbit:memory-save-image', async (_event, input = {}) => {
+    if (!memory) return { ok: false, error: 'Memory is not ready yet.' };
+    const tab = activeTabForMemory();
+    const pageUrl = validRemoteUrl(input && input.url) || (tab && tab.url) || '';
+    const title = String((input && input.title) || 'Saved image').slice(0, 200);
+    return notifyMemory(await memory.save({ kind: 'image', title, url: pageUrl, imageSrc: input && input.src }));
+  });
+  ipcMain.handle('orbit:memory-add-note', async (_event, { text } = {}) => {
+    if (!memory) return { ok: false, error: 'Memory is not ready yet.' };
+    return notifyMemory(await memory.save({ kind: 'note', title: '', text: typeof text === 'string' ? text : '' }));
+  });
+  ipcMain.handle('orbit:memory-update', (_event, input = {}) => (memory ? memory.update(String((input && input.id) || ''), input || {}) : { ok: false, error: 'Memory is not ready yet.' }));
+  ipcMain.handle('orbit:memory-remove', (_event, { id } = {}) => (memory ? memory.remove(String(id || '')) : { ok: false, error: 'Memory is not ready yet.' }));
+  ipcMain.handle('orbit:memory-collection-add', (_event, { name } = {}) => (memory ? memory.addCollection(name) : { ok: false, error: 'Memory is not ready yet.' }));
+  ipcMain.handle('orbit:memory-collection-remove', (_event, { id } = {}) => (memory ? memory.removeCollection(String(id || '')) : { ok: false, error: 'Memory is not ready yet.' }));
+  ipcMain.handle('orbit:memory-image', (_event, { id } = {}) => (memory ? memory.imageData(String(id || '')) : ''));
+  ipcMain.handle('orbit:memory-export-data', () => (memory ? { ok: true, json: JSON.stringify(memory.exportData(), null, 2) } : { ok: false, error: 'Memory is not ready yet.' }));
+  ipcMain.handle('orbit:memory-export', async () => {
+    if (!memory) return { ok: false, error: 'Memory is not ready yet.' };
+    try {
+      const picked = await dialog.showSaveDialog(mainWindow, {
+        title: 'Export Orbit memory',
+        defaultPath: path.join(app.getPath('documents') || app.getPath('userData'), 'orbit-memory.json'),
+        filters: [{ name: 'JSON', extensions: ['json'] }]
+      });
+      if (picked.canceled || !picked.filePath) return { cancelled: true };
+      memory.exportToFile(picked.filePath);
+      return { ok: true, path: picked.filePath };
+    } catch {
+      return { ok: false, error: 'Could not write the export file.' };
+    }
+  });
 }
 
 function createWindow() {
@@ -426,11 +514,18 @@ app.whenReady().then(async () => {
   session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => callback());
   installShields(session.defaultSession);
   await loadStoredExtensions();
+  const store = createStore(path.join(app.getPath('userData'), 'orbit-store.json'));
   assistant = createAssistant({
-    store: createStore(path.join(app.getPath('userData'), 'orbit-store.json')),
+    store,
     vault: createKeyVault({ filePath: path.join(app.getPath('userData'), 'orbit-ai-key.json'), safeStorage }),
     logger: (...args) => { if (!SMOKE) console.log('[orbit]', ...args); }
   });
+  memory = createMemory({
+    store,
+    imagesDir: path.join(app.getPath('userData'), 'orbit-memory'),
+    logger: (...args) => { if (!SMOKE) console.log('[orbit]', ...args); }
+  });
+
   app.on('web-contents-created', (_event, contents) => contents.on('will-attach-webview', (event) => event.preventDefault()));
   registerIpc();
   createWindow();
