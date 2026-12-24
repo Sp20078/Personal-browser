@@ -90,6 +90,18 @@ test('snippet cuts long text at a word boundary', () => {
   assert.equal(M.snippet('abcdefghij', 20), 'abcdefghij');
 });
 
+test('noteBody hides the part of a note already shown as the title', () => {
+  assert.equal(M.noteBody('Call Sam about the orbit notes', 'Call Sam about the orbit notes'), '');
+  const long = Array.from({ length: 60 }, (_, i) => 'item' + i).join(' ');
+  const title = long.slice(0, 80);
+  assert.equal(M.createItem({ kind: 'note', text: long }).item.title, title);
+  const rest = M.noteBody(long, title);
+  assert.ok(rest.length > 0);
+  assert.equal(rest.includes('item0'), false);
+  assert.equal(rest.includes('item10'), false);
+  assert.equal(M.noteBody('short text', 'Different title'), 'short text');
+});
+
 test('sanitizeMemory drops bad entries and keeps good ones', () => {
   const clean = M.sanitizeMemory({
     items: [

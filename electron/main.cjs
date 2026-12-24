@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, WebContentsView, ipcMain, session, Menu, dialog, safeStorage } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, Menu, dialog, safeStorage, nativeTheme } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { hostOf, isTrackerHost, clamp, parseOpenSearch } = require('../lib/core.js');
@@ -13,7 +13,9 @@ const { initAutoUpdate } = require('./updater.cjs');
 const SMOKE = process.env.ORBIT_SMOKE === '1';
 if (SMOKE) app.setPath('userData', path.join(require('node:os').tmpdir(), 'orbit-smoke-profile'));
 const HOME_URL = `file://${path.join(__dirname, '..', 'index.html')}`;
+const PAGE_MENU_SCRIPT = fs.readFileSync(path.join(__dirname, '..', 'lib', 'page-menu.js'), 'utf8');
 const tabs = new Map();
+const pageMenus = new Map();
 let mainWindow;
 let assistant = null;
 let memory = null;
@@ -63,7 +65,7 @@ function setTabVisible(tab, visible) {
 
 function wireTab(tab) {
   const contents = tab.view.webContents;
-  contents.on('did-start-loading', () => sendState(tab));
+  contents.on('did-start-loading', () => { pageMenus.delete(contents.id); sendState(tab); });
   contents.on('did-stop-loading', () => sendState(tab));
   contents.on('did-navigate', (_event, url) => { tab.url = url; tab.home = false; sendState(tab); });
   contents.on('did-navigate-in-page', (_event, url) => { tab.url = url; sendState(tab); });
@@ -87,20 +89,40 @@ function wireTab(tab) {
     return { action: 'deny' };
   });
   // Right-click menu: save a page, a selection or an image to memory, or open a link in a new tab.
+  // The menu is drawn inside the page as a dark HTML menu. Native Linux menus can show white text on a
+  // see-through popup on some dark themes, and Wayland does not let a separate window open at the cursor.
   contents.on('context-menu', (_event, params) => {
-    const items = [];
+    const labels = [];
+    const actions = [];
     if (params.linkURL) {
-      items.push({ label: 'Open link in new tab', click: () => { const safe = validRemoteUrl(params.linkURL); if (safe) sendToUI('orbit:open-url', { url: safe, fromTab: tab.id }); } });
+      const safe = validRemoteUrl(params.linkURL);
+      if (safe) {
+        labels.push('Open link in new tab');
+        actions.push(() => sendToUI('orbit:open-url', { url: safe, fromTab: tab.id }));
+      }
     }
     if (params.srcURL) {
-      items.push({ label: 'Save image to memory', click: () => { saveImageFromPage(tab, params.srcURL).catch(() => {}); } });
+      labels.push('Save image to memory');
+      actions.push(() => { saveImageFromPage(tab, params.srcURL).catch(() => {}); });
     }
     if (params.selectionText && params.selectionText.trim()) {
-      items.push({ label: 'Save selection to memory', click: () => { saveSelectionFromTab(tab, params.selectionText).catch(() => {}); } });
+      labels.push('Save selection to memory');
+      actions.push(() => { saveSelectionFromTab(tab, params.selectionText).catch(() => {}); });
     }
-    items.push({ label: 'Save page to memory', click: () => { savePageFromTab(tab).catch(() => {}); } });
-    Menu.buildFromTemplate(items).popup({ window: mainWindow });
+    labels.push('Save page to memory');
+    actions.push(() => { savePageFromTab(tab).catch(() => {}); });
+    showTabMenu(tab, labels, actions, params.x, params.y);
   });
+}
+
+function showTabMenu(tab, labels, actions, x, y) {
+  const contents = tab.view.webContents;
+  if (!contents || contents.isDestroyed()) return;
+  pageMenus.set(contents.id, { actions });
+  const px = Math.max(0, Math.round(Number(x) || 0));
+  const py = Math.max(0, Math.round(Number(y) || 0));
+  const code = `(() => { ${PAGE_MENU_SCRIPT} window.__orbitPageMenu && window.__orbitPageMenu.open(${JSON.stringify(labels)}, ${px}, ${py}); })()`;
+  contents.executeJavaScript(code, true).catch(() => { pageMenus.delete(contents.id); });
 }
 
 function createTab(id) {
@@ -109,7 +131,8 @@ function createTab(id) {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
-      webviewTag: false
+      webviewTag: false,
+      preload: path.join(__dirname, 'tab-preload.cjs')
     }
   });
   const tab = { id, view, url: '', title: 'New tab', home: true };
@@ -317,7 +340,7 @@ function activeTabForMemory() {
 }
 
 function notifyMemory(result) {
-  if (result && result.ok) sendToUI('orbit:memory-changed', {});
+  if (result && result.ok) sendToUI('orbit:memory-changed', { duplicate: Boolean(result.duplicate), kind: result.item && result.item.kind });
   else sendToUI('orbit:memory-changed', { error: (result && result.error) || 'Could not save to memory.' });
   return result;
 }
@@ -358,9 +381,18 @@ function registerIpc() {
     sendState(tab);
     return true;
   });
+  ipcMain.on('orbit:tab-menu-choose', (event, index) => {
+    const menu = pageMenus.get(event.sender.id);
+    pageMenus.delete(event.sender.id);
+    if (!menu) return;
+    const action = menu.actions[Number(index)];
+    if (typeof action === 'function') action();
+  });
+  ipcMain.on('orbit:tab-menu-close', (event) => { pageMenus.delete(event.sender.id); });
   ipcMain.handle('orbit:close', (_event, { id } = {}) => {
     const tab = tabFor(id);
     if (!tab) return false;
+    pageMenus.delete(tab.view.webContents.id);
     mainWindow.contentView.removeChildView(tab.view);
     tab.view.webContents.close();
     tabs.delete(id);
@@ -509,6 +541,7 @@ function createWindow() {
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
+  nativeTheme.themeSource = 'dark';
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
   session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => callback());

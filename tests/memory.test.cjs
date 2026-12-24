@@ -113,6 +113,55 @@ test('memory edits notes, tags and collections', async () => {
   fs.rmSync(ctx.dir, { recursive: true, force: true });
 });
 
+test('memory stops duplicate saves and refreshes a saved page', async () => {
+  const ctx = setup();
+  const first = await ctx.memory.save({ kind: 'page', title: 'Duplicate page', url: 'https://example.com/dup', text: 'First copy of the page text' });
+  assert.equal(first.ok, true);
+  assert.equal(Boolean(first.duplicate), false);
+  ctx.memory.update(first.item.id, { note: 'Keep this note', tags: 'keep' });
+  const second = await ctx.memory.save({ kind: 'page', title: 'Duplicate page', url: 'https://example.com/dup', text: 'Second copy of the page text' });
+  assert.equal(second.ok, true);
+  assert.equal(second.duplicate, true);
+  assert.equal(second.item.id, first.item.id);
+  assert.equal(second.item.text, 'Second copy of the page text');
+  assert.equal(second.item.note, 'Keep this note');
+  assert.deepEqual(second.item.tags, ['keep']);
+
+  const selectionText = 'A selection saved twice';
+  const s1 = await ctx.memory.save({ kind: 'selection', title: 'Duplicate page', url: 'https://example.com/dup', text: selectionText });
+  const s2 = await ctx.memory.save({ kind: 'selection', title: 'Duplicate page', url: 'https://example.com/dup', text: selectionText });
+  assert.equal(s2.duplicate, true);
+  assert.equal(s2.item.id, s1.item.id);
+
+  const n1 = await ctx.memory.save({ kind: 'note', text: 'A note saved twice' });
+  const n2 = await ctx.memory.save({ kind: 'note', text: 'A note saved twice' });
+  assert.equal(n2.duplicate, true);
+  assert.equal(n2.item.id, n1.item.id);
+
+  const i1 = await ctx.memory.save({ kind: 'image', title: 'Dot', imageSrc: GIF });
+  const i2 = await ctx.memory.save({ kind: 'image', title: 'Dot again', imageSrc: GIF });
+  assert.equal(i2.duplicate, true);
+  assert.equal(i2.item.id, i1.item.id);
+  assert.equal(ctx.memory.list().items.length, 4);
+  assert.equal(fs.readdirSync(ctx.imagesDir).length, 1);
+  fs.rmSync(ctx.dir, { recursive: true, force: true });
+});
+
+test('memory stops duplicate saves for remote images with the same address', async () => {
+  const PNG_BYTES_LOCAL = PNG_BYTES;
+  let calls = 0;
+  const fetchImpl = async () => { calls += 1; return { ok: true, headers: { get: () => 'image/png' }, arrayBuffer: async () => PNG_BYTES_LOCAL }; };
+  const ctx = setup(fetchImpl);
+  const a = await ctx.memory.save({ kind: 'image', title: 'Remote', imageSrc: 'https://example.com/same.png' });
+  const b = await ctx.memory.save({ kind: 'image', title: 'Remote', imageSrc: 'https://example.com/same.png' });
+  assert.equal(b.duplicate, true);
+  assert.equal(b.item.id, a.item.id);
+  assert.equal(ctx.memory.list().items.length, 1);
+  assert.equal(fs.readdirSync(ctx.imagesDir).length, 1);
+  assert.ok(calls >= 1);
+  fs.rmSync(ctx.dir, { recursive: true, force: true });
+});
+
 test('memory exports JSON with embedded images', async () => {
   const ctx = setup();
   await ctx.memory.save({ kind: 'page', title: 'Export page', text: 'Page body' });

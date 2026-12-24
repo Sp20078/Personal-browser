@@ -202,6 +202,8 @@ Each saved item has a title, a note, tags and an optional collection. Open **Edi
 
 - Items and collections live in `orbit-store.json` under `memory` (up to 2,000 items and 60 collections). Image files live in `orbit-memory/` and are removed when you delete the item.
 - Right-click saves send a change event to the open Memory view, so the list updates at once.
+- Right-click menu: drawn inside the page with dark colours, so its text stays readable on light and dark themes. Escape or a click outside closes it.
+- Duplicate saves: saving the same page again refreshes its text and keeps its note, tags and collection. A repeated note, selection or image reuses the existing item.
 - Memory needs the desktop app. In the web preview the view opens but only shows a hint.
 - Limits: page text is cut to 20,000 characters and notes to 4,000. Pages with no readable text (canvas apps, PDFs) cannot be saved as pages yet. There is no sync between devices.
-- Files: `lib/memory-core.js` (pure helpers: item checks, tags, search, export shape), `electron/memory.cjs` (store access, image files, export), `lib/memory-ui.js` (Memory view). Tests: `tests/memory-core.test.cjs`, `tests/memory.test.cjs`, `tests/memory-ui.test.cjs`.
+- Files: `lib/memory-core.js` (pure helpers: item checks, tags, search, export shape), `electron/memory.cjs` (store access, image files, export), `lib/memory-ui.js` (Memory view), `lib/page-menu.js` and `electron/tab-preload.cjs` (right-click menu). Tests: `tests/memory-core.test.cjs`, `tests/memory.test.cjs`, `tests/memory-ui.test.cjs`.

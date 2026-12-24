@@ -75,6 +75,36 @@ function createMemory({ store, imagesDir, fetchImpl, logger }) {
     }
   }
 
+  function findDuplicate(memory, item, upload) {
+    if (item.kind === 'page' && item.url) {
+      return memory.items.find(it => it.kind === 'page' && it.url === item.url) || null;
+    }
+    if (item.kind === 'selection' && item.text) {
+      return memory.items.find(it => it.kind === 'selection' && it.url === item.url && it.text === item.text) || null;
+    }
+    if (item.kind === 'note' && item.text) {
+      return memory.items.find(it => it.kind === 'note' && it.text === item.text) || null;
+    }
+    if (item.kind === 'image') {
+      if (item.image && item.image.src) {
+        const bySrc = memory.items.find(it => it.kind === 'image' && it.image && it.image.src === item.image.src);
+        if (bySrc) return bySrc;
+      }
+      if (upload && upload.buffer) {
+        for (const it of memory.items) {
+          if (it.kind !== 'image' || !it.image || !it.image.file || it.image.mime !== item.image.mime) continue;
+          const file = path.basename(it.image.file);
+          if (!/^[a-z0-9._-]+$/i.test(file)) continue;
+          try {
+            const stored = fs.readFileSync(path.join(imagesDir, file));
+            if (stored.equals(upload.buffer)) return it;
+          } catch { /* skip unreadable file */ }
+        }
+      }
+    }
+    return null;
+  }
+
   async function save(input = {}) {
     const source = input && typeof input === 'object' ? input : {};
     const kind = memoryCore.KINDS.includes(source.kind) ? source.kind : 'note';
@@ -87,9 +117,22 @@ function createMemory({ store, imagesDir, fetchImpl, logger }) {
       upload = loaded;
       image = { file: '', mime: loaded.mime, size: loaded.buffer.length, src: imageSrc.startsWith('data:') ? '' : imageSrc.slice(0, 500) };
     }
-    const created = memoryCore.createItem({ ...source, kind, image }, { now: Date.now() });
+    const now = Date.now();
+    const created = memoryCore.createItem({ ...source, kind, image }, { now });
     if (!created.ok) return created;
     const memory = readMemory();
+    const duplicate = findDuplicate(memory, created.item, upload);
+    if (duplicate) {
+      let item = duplicate;
+      if (kind === 'page' && created.item.text && created.item.text !== duplicate.text) {
+        item = { ...duplicate, title: created.item.title || duplicate.title, url: created.item.url || duplicate.url, text: created.item.text, updatedAt: now };
+        const index = memory.items.findIndex(it => it.id === duplicate.id);
+        if (index >= 0) memory.items[index] = item;
+        writeMemory(memory);
+      }
+      log('memory duplicate', { kind, id: item.id });
+      return { ok: true, item, duplicate: true };
+    }
     if (memory.items.length >= memoryCore.LIMITS.items) return { ok: false, error: 'Memory is full. Remove some items first.' };
     if (upload) {
       const file = created.item.id + '.' + IMAGE_TYPES[upload.mime];

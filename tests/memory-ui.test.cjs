@@ -30,6 +30,14 @@ test('memory view is wired into the existing layout', () => {
   assert.equal(view.includes('localStorage'), false, 'memory view must not use localStorage');
   assert.match(view, /window\.orbit\.memoryList/);
   assert.match(view, /OrbitMemory\.searchItems/);
+  assert.match(view, /img\.hidden = false/);
+  assert.match(view, /cachedImage/);
+  assert.match(view, /OrbitMemory\.noteBody/);
+  assert.match(view, /Page already in memory/);
+  assert.match(view, /Selection already in memory/);
+  assert.match(view, /Note already in memory/);
+  assert.match(view, /image: 'Image'/);
+  assert.match(view, /already in memory`/);
 });
 
 test('memory bridge uses main-process IPC and a dedicated image folder', () => {
@@ -49,7 +57,19 @@ test('memory bridge uses main-process IPC and a dedicated image folder', () => {
   assert.match(main, /orbit:memory-changed/);
   assert.match(main, /context-menu/);
   assert.match(main, /Save image to memory/);
-  assert.match(main, /Menu\.buildFromTemplate/);
+  assert.match(main, /showTabMenu/);
+  assert.match(main, /tab-preload\.cjs/);
+  assert.match(main, /orbit:tab-menu-choose/);
+  assert.match(main, /page-menu\.js/);
+  assert.doesNotMatch(main, /Menu\.buildFromTemplate/);
+  assert.match(main, /nativeTheme\.themeSource = 'dark'/);
+  const pageMenu = read('lib/page-menu.js');
+  assert.match(pageMenu, /#1c2030/);
+  assert.match(pageMenu, /#e9ebf4/);
+  assert.match(pageMenu, /orbitTabMenu\.choose/);
+  assert.match(pageMenu, /Escape/);
+  const tabPreload = read('electron/tab-preload.cjs');
+  assert.match(tabPreload, /exposeInMainWorld\('orbitTabMenu'/);
   assert.match(memory, /3 \* 1024 \* 1024/);
   assert.match(memory, /image\/svg\+xml/);
   assert.match(memory, /exportMemory/);
