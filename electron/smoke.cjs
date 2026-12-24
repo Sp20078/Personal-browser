@@ -124,7 +124,7 @@ async function run({ app, win, session }) {
       await js(`(async () => {
         for (const id of ${JSON.stringify(mem.ids)}) await window.orbit.memoryRemove(id);
         const list = await window.orbit.memoryList();
-        for (const c of list.collections) { if (c.name === 'Smoke collection') await window.orbit.memoryCollectionRemove(c.id); }
+        for (const c of list.collections) { if (c.name === 'Smoke collection') await window.orbit.memoryRemoveCollection(c.id); }
         await window.orbit.home(${Number(mem.activeId) || 1});
       })()`);
     } finally {
