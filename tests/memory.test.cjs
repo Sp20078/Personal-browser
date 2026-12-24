@@ -1,0 +1,134 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createStore } = require('../electron/store.cjs');
+const { createMemory, MAX_IMAGE_BYTES } = require('../electron/memory.cjs');
+
+const GIF = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+
+function setup(fetchImpl) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-memory-test-'));
+  const storePath = path.join(dir, 'orbit-store.json');
+  const imagesDir = path.join(dir, 'orbit-memory');
+  const store = createStore(storePath);
+  const memory = createMemory({ store, imagesDir, fetchImpl });
+  return { dir, storePath, imagesDir, store, memory };
+}
+
+test('memory saves pages and notes and keeps them after a reload', async () => {
+  const ctx = setup();
+  const page = await ctx.memory.save({ kind: 'page', title: 'Docs', url: 'https://example.com/docs', text: 'Some page body text' });
+  assert.equal(page.ok, true);
+  assert.equal(page.item.kind, 'page');
+  const note = await ctx.memory.save({ kind: 'note', text: 'Remember the docs page' });
+  assert.equal(note.ok, true);
+  assert.equal(note.item.kind, 'note');
+  const empty = await ctx.memory.save({ kind: 'note', text: '   ' });
+  assert.equal(empty.ok, false);
+  assert.match(empty.error, /Write/i);
+
+  const again = createMemory({ store: createStore(ctx.storePath), imagesDir: ctx.imagesDir });
+  const list = again.list();
+  assert.equal(list.items.length, 2);
+  assert.equal(list.items[0].id, note.item.id);
+  assert.equal(list.items[1].title, 'Docs');
+  fs.rmSync(ctx.dir, { recursive: true, force: true });
+});
+
+test('memory stores saved images as files and removes them with the item', async () => {
+  const ctx = setup();
+  const saved = await ctx.memory.save({ kind: 'image', title: 'Dot', url: 'https://example.com/page', imageSrc: GIF });
+  assert.equal(saved.ok, true);
+  assert.equal(saved.item.image.mime, 'image/gif');
+  assert.equal(saved.item.image.src, '');
+  assert.match(saved.item.image.file, /\.gif$/);
+  const file = path.join(ctx.imagesDir, saved.item.image.file);
+  assert.equal(fs.existsSync(file), true);
+  assert.match(ctx.memory.imageData(saved.item.id), /^data:image\/gif;base64,/);
+  assert.equal(ctx.memory.update(saved.item.id, { tags: 'pic', note: 'a dot' }).ok, true);
+  assert.equal(ctx.memory.imageData('missing'), '');
+  assert.equal(ctx.memory.remove(saved.item.id).ok, true);
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(ctx.memory.list().items.length, 0);
+  fs.rmSync(ctx.dir, { recursive: true, force: true });
+});
+
+test('memory loads remote images through the fetch function and checks type and size', async () => {
+  const big = Buffer.alloc(MAX_IMAGE_BYTES + 1, 1);
+  const fetchImpl = async (url) => {
+    if (url.includes('big')) return { ok: true, headers: { get: () => 'image/png' }, arrayBuffer: async () => big };
+    if (url.includes('html')) return { ok: true, headers: { get: () => 'text/html' }, arrayBuffer: async () => PNG_BYTES };
+    if (url.includes('404')) return { ok: false, status: 404, headers: { get: () => 'image/png' }, arrayBuffer: async () => PNG_BYTES };
+    return { ok: true, headers: { get: () => 'image/png' }, arrayBuffer: async () => PNG_BYTES };
+  };
+  const ctx = setup(fetchImpl);
+  const ok = await ctx.memory.save({ kind: 'image', title: 'Remote PNG', imageSrc: 'https://example.com/pic.png' });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.item.image.mime, 'image/png');
+  assert.equal(ok.item.image.size, PNG_BYTES.length);
+  assert.equal(ok.item.image.src, 'https://example.com/pic.png');
+  assert.equal(ok.item.image.file, ok.item.id + '.png');
+  assert.match(ctx.memory.imageData(ok.item.id), /^data:image\/png;base64,/);
+
+  const tooBig = await ctx.memory.save({ kind: 'image', imageSrc: 'https://example.com/big.png' });
+  assert.equal(tooBig.ok, false);
+  assert.match(tooBig.error, /3 MB/);
+  const html = await ctx.memory.save({ kind: 'image', imageSrc: 'https://example.com/html.png' });
+  assert.equal(html.ok, false);
+  assert.match(html.error, /supported image/);
+  const notFound = await ctx.memory.save({ kind: 'image', imageSrc: 'https://example.com/404.png' });
+  assert.equal(notFound.ok, false);
+  const bad = await ctx.memory.save({ kind: 'image', imageSrc: 'file:///etc/passwd' });
+  assert.equal(bad.ok, false);
+  const badData = await ctx.memory.save({ kind: 'image', imageSrc: 'data:text/html;base64,PGgxPg==' });
+  assert.equal(badData.ok, false);
+  assert.equal(ctx.memory.list().items.length, 1);
+  fs.rmSync(ctx.dir, { recursive: true, force: true });
+});
+
+test('memory edits notes, tags and collections', async () => {
+  const ctx = setup();
+  const item = (await ctx.memory.save({ kind: 'page', title: 'Page', text: 'Page text' })).item;
+  const col = ctx.memory.addCollection('Work');
+  assert.equal(col.ok, true);
+  assert.equal(col.collection.name, 'Work');
+  assert.equal(ctx.memory.addCollection('work').existed, true);
+  assert.equal(ctx.memory.addCollection('   ').ok, false);
+  const updated = ctx.memory.update(item.id, { note: 'Read later', tags: '#work, docs', collectionId: col.collection.id });
+  assert.equal(updated.ok, true);
+  assert.equal(updated.item.note, 'Read later');
+  assert.deepEqual(updated.item.tags, ['work', 'docs']);
+  assert.equal(updated.item.collectionId, col.collection.id);
+  const missingCol = ctx.memory.update(item.id, { collectionId: 'nope' });
+  assert.equal(missingCol.item.collectionId, '');
+  assert.equal(ctx.memory.update('nope', { note: 'x' }).ok, false);
+  assert.equal(ctx.memory.removeCollection(col.collection.id).ok, true);
+  assert.equal(ctx.memory.removeCollection(col.collection.id).ok, false);
+  assert.equal(ctx.memory.update(item.id, { collectionId: col.collection.id }).item.collectionId, '');
+  fs.rmSync(ctx.dir, { recursive: true, force: true });
+});
+
+test('memory exports JSON with embedded images', async () => {
+  const ctx = setup();
+  await ctx.memory.save({ kind: 'page', title: 'Export page', text: 'Page body' });
+  const image = (await ctx.memory.save({ kind: 'image', title: 'Dot', imageSrc: GIF })).item;
+  ctx.memory.addCollection('Reading');
+  const data = ctx.memory.exportData();
+  assert.equal(data.format, 'orbit-memory');
+  assert.equal(data.version, 1);
+  assert.equal(data.items.length, 2);
+  assert.equal(data.collections.length, 1);
+  const exportedImage = data.items.find(it => it.id === image.id);
+  assert.match(exportedImage.image.dataUrl, /^data:image\/gif;base64,/);
+  const file = path.join(ctx.dir, 'export.json');
+  ctx.memory.exportToFile(file);
+  const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(parsed.items.length, 2);
+  assert.match(parsed.items.find(it => it.kind === 'image').image.dataUrl, /^data:image\/gif;base64,/);
+  fs.rmSync(ctx.dir, { recursive: true, force: true });
+});
