@@ -75,7 +75,7 @@ xvfb-run -a npm run smoke           # headless Linux (what CI runs)
 
 ## Features
 
-- **Tabs** — horizontal tab strip with favicons, close buttons, a loading spinner, reopen closed tab and a private tab that is not saved to history.
+- **Tabs** — horizontal tab strip with favicons, close buttons, a loading spinner, reopen closed tab and a private tab that is not saved to history. The browser menu also has **Duplicate tab** and **Reopen closed tab**.
 - **Toolbar** — back, forward, reload, new tab, an omnibox with history/bookmark suggestions, a bookmark star, shields, extensions and a menu.
 - **Start page** — search box that uses the default search engine, top sites with add and remove.
 - **Search engines** — DuckDuckGo, Brave Search, Startpage, Google and Bing. Import more from an OpenSearch XML address or add one by hand with a `%s` search template in Settings.

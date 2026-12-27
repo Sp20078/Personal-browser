@@ -272,7 +272,9 @@ function renderExtensionsPanel() {
 function renderMenuPanel() {
   const zoom = Math.round((activeTab().zoom || 1) * 100);
   $('#menuPanel').innerHTML = `<button class="menu-item" type="button" data-action="new-tab"><span>＋</span>New tab<kbd>${MOD}+T</kbd></button>
+    <button class="menu-item" type="button" data-action="duplicate-tab"><span>⧉</span>Duplicate tab</button>
     <button class="menu-item" type="button" data-action="new-private"><span>◐</span>New private tab<kbd>${MOD}+⇧+P</kbd></button>
+    <button class="menu-item" type="button" data-action="reopen-closed"><span>↺</span>Reopen closed tab<kbd>${MOD}+⇧+T</kbd></button>
     <div class="menu-sep"></div>
     <button class="menu-item" type="button" data-action="show-view" data-view="history"><span>◷</span>History</button>
     <button class="menu-item" type="button" data-action="show-view" data-view="bookmarks"><span>★</span>Bookmarks</button>

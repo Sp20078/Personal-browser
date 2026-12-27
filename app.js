@@ -224,6 +224,23 @@ function reopenClosedTab() {
   toast('Reopened closed tab');
 }
 
+function duplicateTab() {
+  const tab = activeTab();
+  if (!tab || !tab.url) { toast('Open a page first to duplicate the tab'); return; }
+  const index = app.tabs.findIndex(t => t.id === tab.id);
+  const copy = makeTab({
+    title: tab.title || Core.hostOf(tab.url) || tab.url,
+    url: tab.url,
+    query: tab.query || null,
+    isSearch: Boolean(tab.isSearch),
+    isPrivate: Boolean(tab.isPrivate),
+    zoom: tab.zoom || 1,
+  });
+  app.tabs.splice(index + 1, 0, copy);
+  selectTab(copy.id);
+  toast(tab.isPrivate ? 'Private tab duplicated' : 'Tab duplicated');
+}
+
 function cycleTab(dir) {
   if (app.tabs.length < 2) return;
   const i = app.tabs.findIndex(t => t.id === app.activeTabId);
@@ -436,6 +453,8 @@ function chooseSuggestion(i) {
 /* ---------- actions ---------- */
 const ACTIONS = {
   'new-tab': () => { closePopover(); addTab(); },
+  'duplicate-tab': () => { closePopover(); duplicateTab(); },
+  'reopen-closed': () => { closePopover(); reopenClosedTab(); },
   'toggle-assistant': () => toggleAssistant(),
   'select-tab': d => selectTab(Number(d.id)),
   'close-tab': d => closeTab(Number(d.id)),

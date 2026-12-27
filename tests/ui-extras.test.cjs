@@ -42,3 +42,18 @@ test('the packaged app includes extras.css', () => {
   const pkg = JSON.parse(read('package.json'));
   assert.ok(pkg.build.files.includes('extras.css'), 'electron-builder files should include extras.css');
 });
+
+test('menu offers Duplicate tab and Reopen closed tab', () => {
+  const app = read('app.js');
+  const ui = read('ui.js');
+  const readme = read('README.md');
+  assert.match(ui, /data-action="duplicate-tab"/);
+  assert.match(ui, /Duplicate tab/);
+  assert.match(ui, /data-action="reopen-closed"/);
+  assert.match(ui, /Reopen closed tab/);
+  assert.match(app, /'duplicate-tab': \(\) => \{ closePopover\(\); duplicateTab\(\); \}/);
+  assert.match(app, /'reopen-closed': \(\) => \{ closePopover\(\); reopenClosedTab\(\); \}/);
+  assert.match(app, /function duplicateTab\(\)/);
+  assert.match(app, /Open a page first to duplicate the tab/);
+  assert.match(readme, /The browser menu also has \*\*Duplicate tab\*\* and \*\*Reopen closed tab\*\*/);
+});
