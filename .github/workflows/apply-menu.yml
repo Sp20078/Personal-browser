@@ -1,0 +1,38 @@
+name: Add menu actions
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  NODE_VERSION: 22
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: node .github/parts/patch-menu.cjs
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: Install Xvfb when missing
+        run: command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb)
+      - name: Open Orbit on a virtual display
+        run: xvfb-run -a npm run smoke
+      - name: Commit and push
+        run: |
+          git config user.name byteforge
+          git config user.email saiyampatil88@gmail.com
+          git add app.js ui.js README.md tests/ui-extras.test.cjs
+          git diff --cached --quiet && exit 1
+          git commit -m "Add Duplicate tab and Reopen closed tab to the browser menu"
+          git push origin HEAD:main
