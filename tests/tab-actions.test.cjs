@@ -74,6 +74,8 @@ function harness() {
     syncBounds: () => {},
     closePopover: () => {},
     closeSuggestions: () => {},
+    runFind: () => {},
+    closeFind: () => {},
     initAssistant: () => {},
     initMemory: () => {},
     initDesktop: () => {},
