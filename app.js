@@ -208,7 +208,7 @@ function closeTab(id) {
   app.tabs.splice(index, 1);
   if (desktopRuntime) window.orbit.close(tab.id).catch(() => {});
   if (!tab.isPrivate) {
-    app.closedTabs.push({ title: tab.title, url: tab.url, query: tab.query, isSearch: tab.isSearch });
+    app.closedTabs.push({ title: tab.title, url: tab.url, query: tab.query, isSearch: tab.isSearch, zoom: tab.zoom || 1 });
     if (app.closedTabs.length > 10) app.closedTabs.shift();
   }
   if (app.activeTabId === id) selectTab(app.tabs[Math.min(index, app.tabs.length - 1)].id);
@@ -218,7 +218,7 @@ function closeTab(id) {
 function reopenClosedTab() {
   const entry = app.closedTabs.pop();
   if (!entry) { toast('No closed tab to reopen'); return; }
-  const tab = makeTab({ title: entry.title || 'New tab', url: entry.url || '', query: entry.query || null, isSearch: Boolean(entry.isSearch) });
+  const tab = makeTab({ title: entry.title || 'New tab', url: entry.url || '', query: entry.query || null, isSearch: Boolean(entry.isSearch), zoom: Number.isFinite(entry.zoom) ? entry.zoom : 1 });
   app.tabs.push(tab);
   selectTab(tab.id);
   toast('Reopened closed tab');

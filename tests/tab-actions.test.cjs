@@ -163,3 +163,19 @@ test('Reopen closed tab explains when no tab is closed', () => {
   assert.equal(state.closedTabs.length, 0);
   assert.equal(state.toast, 'No closed tab to reopen');
 });
+
+
+test('Reopen closed tab keeps the zoom level of the closed page', () => {
+  const h = harness();
+  h.run("__orbitTest.openUrl('https://example.com/zoom', 'Zoom page')");
+  h.run('__orbitTest.app.tabs[0].zoom = 1.4');
+  const closedId = h.snapshot().tabs[0].id;
+  h.run("__orbitTest.addTab({ url: 'https://example.com/other', title: 'Other page', silent: true })");
+  h.run('__orbitTest.closeTab(' + closedId + ')');
+  h.run("__orbitTest.ACTIONS['reopen-closed']()");
+  const state = h.snapshot();
+  const reopened = state.tabs.find(tab => tab.id === state.activeTabId);
+  assert.ok(reopened, 'the reopened tab is active');
+  assert.equal(reopened.url, 'https://example.com/zoom');
+  assert.equal(reopened.zoom, 1.4);
+});
