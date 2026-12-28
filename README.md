@@ -66,7 +66,7 @@ python3 -m http.server 8080
 npm test
 ```
 
-GUI smoke check: it starts Electron, loads the window, checks the preload bridge and the shields channel, then loads, reloads and removes a temporary unpacked extension.
+GUI smoke check: it starts Electron, loads the window, checks the preload bridge and the shields channel, runs scripted clicks in the Memory view (save, error text, undo, long note, edit form, right-click menu and duplicate toast), checks AI Memory mode against a local test provider, then loads, reloads and removes a temporary unpacked extension.
 
 ```bash
 npm run smoke                       # needs a display
@@ -169,6 +169,8 @@ MIT
 
 The ✦ button in the toolbar opens the assistant side panel. It can summarize the active page, list key points, explain the page simply, summarize selected text, compare all open tabs and answer a question about the page. Page text goes to the provider you choose only when you ask.
 
+To ask about saved Memory, click **Use Memory** (it stays pressed), type a question and press **Ask**. Or click **Summarize Memory** for a short overview of saved items. The mode searches saved Memory items for the words in the question and sends up to 8 items to your provider only when you ask. Each item includes its title, address, text, note and tags, cut to 2,500 characters. If no word matches, it uses the most recent saved items. Answers cite item titles: a saved page title opens the page, and a note title shows as plain text.
+
 Click ⚙ in the panel to set up a provider:
 
 | Provider | Key | Address |
@@ -182,7 +184,7 @@ Click ⚙ in the panel to set up a provider:
 - The API key stays in the Electron main process, in `orbit-ai-key.json`. When the system key store is available, Electron's `safeStorage` encrypts it. Web pages, the chat and the store file never contain the key.
 - Page text is read in the main process, cut to about 12,000 characters, and sent with a system prompt that marks page text as untrusted data (so text on a page cannot give the AI orders). The page title and URL go with it so answers can name their source.
 - Chat history stays in memory for the current run only. Nothing from the chat is saved.
-- Limits: answers can be wrong. Sites without readable text (canvas apps, PDFs, most video pages) give no summary yet. The assistant needs the desktop app; the web preview only shows a hint.
+- Limits: answers can be wrong. Sites without readable text (canvas apps, PDFs, most video pages) give no summary yet. Memory mode needs at least one saved item and an AI provider. The assistant needs the desktop app; the web preview only shows a hint.
 - Files: `lib/store-core.js`, `lib/ai-core.js`, `lib/assistant-ui.js`, `electron/store.cjs`, `electron/ai.cjs`. Tests: `tests/store.test.cjs`, `tests/ai-provider.test.cjs`, `tests/ai-core.test.cjs`, `tests/ai-ui.test.cjs`.
 
 ## Memory
@@ -198,12 +200,34 @@ Ways to save:
 
 Each saved item has a title, a note, tags and an optional collection. Open **Edit note, tags and collection** on an item to change them. The form stays open after **Save**. Use the × button on an item row to remove the item. Create collections and click a collection or tag chip to filter the list. The search box matches all words in a query and ranks matches in this order: title, tags, note, address, page text.
 
+Deleting an item or a collection shows an **Undo** button in the toast for about 6 seconds. A deleted image file stays until that window ends. After that the delete is final.
+
 **Export JSON** (in the Memory view) opens a save dialog and writes a file with `format: "orbit-memory"`, `version: 1`, the collections and the items. Saved images are included inside the export as base64 `dataUrl` values.
 
+**Import JSON** opens a file picker and reads a file written by **Export JSON**. It adds items and collections that are not in Memory yet. It skips an item with the same id or the same content (same page address, note, selection or image). Collections with the same name merge into one. A bad file shows an error and leaves Memory unchanged. Duplicate items count as skipped in the result message.
+
+### Sync Memory through a folder
+
+Click **Choose sync folder** and pick a folder that a file sync tool keeps on both computers (for example a Dropbox, OneDrive, iCloud, Syncthing or Nextcloud folder). Orbit writes `orbit-memory-sync.json` in that folder. It syncs after each change and when the Memory view opens: it reads the file, merges both copies and writes the merged copy back. The file includes saved images as base64 data. **Sync now** runs a sync by hand.
+
+Sync rules:
+
+- Items match by id. When both computers changed the same item, the newer saved time wins.
+- Items that exist on only one computer are kept.
+- Two items with the same content are kept once (the newer one wins).
+- A delete reaches the other computer through a deletion mark. An edit made after the delete keeps the item.
+- Collections match by id or name; a collection removed on one computer is removed on the other.
+- Let the folder finish syncing before you use the other computer. If both computers save at the same moment, the last file write can win; the next sync merges what is left.
+- Sync uses a folder, not an Orbit account. The folder needs a local file path that keeps file times.
+
+Memory shows the first 40 matches. When there are more, **Show more** adds 40 at a time. Images load only for cards on screen, so a large Memory list stays light.
+
+Keyboard and screen readers: filter chips expose a pressed state, the item count and errors are live regions, the item list takes focus after a delete or undo, and every button and icon has a label. Text fields, summaries and links show a focus ring.
+
 - Items and collections live in `orbit-store.json` under `memory` (up to 2,000 items and 60 collections). Image files live in `orbit-memory/` and are removed when you delete the item.
-- Right-click saves send a change event to the open Memory view, so the list updates at once.
+- Right-click saves show a message such as “Page saved to memory”. A duplicate shows “already in memory”. Right-click saves also send a change event to the open Memory view, so the list updates at once.
 - Right-click menu: drawn inside the page with dark colours, so its text stays readable on light and dark themes. Escape or a click outside closes it.
 - Duplicate saves: saving the same page again refreshes its text and keeps its note, tags and collection. A repeated note, selection or image reuses the existing item.
 - Memory needs the desktop app. In the web preview the view opens but only shows a hint.
-- Limits: page text is cut to 20,000 characters and notes to 4,000. Pages with no readable text (canvas apps, PDFs) cannot be saved as pages yet. There is no sync between devices.
+- Limits: page text is cut to 20,000 characters and notes to 4,000. Pages with no readable text (canvas apps, PDFs) cannot be saved as pages yet. Folder sync is not an Orbit account, and it needs a local file path that keeps file times.
 - Files: `lib/memory-core.js` (pure helpers: item checks, tags, search, export shape), `electron/memory.cjs` (store access, image files, export), `lib/memory-ui.js` (Memory view), `lib/page-menu.js` and `electron/tab-preload.cjs` (right-click menu). Tests: `tests/memory-core.test.cjs`, `tests/memory.test.cjs`, `tests/memory-ui.test.cjs`.

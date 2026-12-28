@@ -5,6 +5,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { hostOf, isTrackerHost, clamp, parseOpenSearch } = require('../lib/core.js');
 const aiCore = require('../lib/ai-core.js');
+const memoryCore = require('../lib/memory-core.js');
 const { createStore } = require('./store.cjs');
 const { createAssistant, createKeyVault } = require('./ai.cjs');
 const { createMemory } = require('./memory.cjs');
@@ -303,6 +304,19 @@ async function readTabForAi(id, { selectionOnly = false } = {}) {
 async function summarizeForUI(input = {}) {
   if (!assistant) return { ok: false, error: 'The AI assistant is not ready yet.' };
   const mode = aiCore.MODES.includes(input.mode) ? input.mode : 'summary';
+  if (mode === 'memory' || mode === 'memory-ask') {
+    if (!memory) return { ok: false, error: 'Memory is not ready yet.' };
+    const question = typeof input.question === 'string' ? input.question.trim().slice(0, 1000) : '';
+    if (mode === 'memory-ask' && !question) return { ok: false, error: 'Type a question first.' };
+    const items = memoryCore.pickMemoryForAi(memory.list().items, question, 8);
+    if (!items.length) return { ok: false, error: 'Save something to Memory first.' };
+    return assistant.summarize({
+      mode,
+      memoryItems: items.map(item => ({ title: item.title, url: item.url, text: item.text, note: item.note, tags: item.tags })),
+      question,
+      history: input.history
+    });
+  }
   const selectionOnly = mode === 'selection';
   let ids;
   if (mode === 'tabs') {
@@ -472,7 +486,12 @@ function registerIpc() {
   ipcMain.handle('orbit:ai-configure', (_event, input = {}) => (assistant ? assistant.configure(input || {}) : { ok: false, error: 'The AI assistant is not ready yet.' }));
   ipcMain.handle('orbit:ai-clear-key', () => (assistant ? assistant.clearKey() : { ok: false, error: 'The AI assistant is not ready yet.' }));
   ipcMain.handle('orbit:ai-summarize', (_event, input = {}) => summarizeForUI(input || {}));
-  ipcMain.handle('orbit:memory-list', () => (memory ? memory.list() : { items: [], collections: [] }));
+  ipcMain.handle('orbit:memory-list', () => {
+    if (!memory) return { items: [], collections: [] };
+    const st = memory.syncStatus();
+    if (st && st.folder) memory.syncNow();
+    return memory.list();
+  });
   ipcMain.handle('orbit:memory-save-page', async (_event, { id } = {}) => savePageFromTab(tabFor(id) || activeTabForMemory()));
   ipcMain.handle('orbit:memory-save-selection', async (_event, { id } = {}) => saveSelectionFromTab(tabFor(id) || activeTabForMemory()));
   ipcMain.handle('orbit:memory-save-image', async (_event, input = {}) => {
@@ -487,10 +506,42 @@ function registerIpc() {
     return notifyMemory(await memory.save({ kind: 'note', title: '', text: typeof text === 'string' ? text : '' }));
   });
   ipcMain.handle('orbit:memory-update', (_event, input = {}) => (memory ? memory.update(String((input && input.id) || ''), input || {}) : { ok: false, error: 'Memory is not ready yet.' }));
-  ipcMain.handle('orbit:memory-remove', (_event, { id } = {}) => (memory ? memory.remove(String(id || '')) : { ok: false, error: 'Memory is not ready yet.' }));
+  ipcMain.handle('orbit:memory-remove', (_event, { id } = {}) => (memory ? memory.remove(String(id || ''), { undo: true }) : { ok: false, error: 'Memory is not ready yet.' }));
+  ipcMain.handle('orbit:memory-restore', (_event, { token } = {}) => (memory ? memory.restore(String(token || '')) : { ok: false, error: 'Memory is not ready yet.' }));
   ipcMain.handle('orbit:memory-collection-add', (_event, { name } = {}) => (memory ? memory.addCollection(name) : { ok: false, error: 'Memory is not ready yet.' }));
-  ipcMain.handle('orbit:memory-collection-remove', (_event, { id } = {}) => (memory ? memory.removeCollection(String(id || '')) : { ok: false, error: 'Memory is not ready yet.' }));
+  ipcMain.handle('orbit:memory-collection-remove', (_event, { id } = {}) => (memory ? memory.removeCollection(String(id || ''), { undo: true }) : { ok: false, error: 'Memory is not ready yet.' }));
   ipcMain.handle('orbit:memory-image', (_event, { id } = {}) => (memory ? memory.imageData(String(id || '')) : ''));
+  ipcMain.handle('orbit:memory-import', async () => {
+    if (!memory) return { ok: false, error: 'Memory is not ready yet.' };
+    try {
+      const picked = await dialog.showOpenDialog(mainWindow, {
+        title: 'Import Orbit memory',
+        buttonLabel: 'Import',
+        properties: ['openFile'],
+        filters: [{ name: 'JSON', extensions: ['json'] }]
+      });
+      if (picked.canceled || !picked.filePaths.length) return { cancelled: true };
+      return memory.importFile(picked.filePaths[0]);
+    } catch {
+      return { ok: false, error: 'Could not read the import file.' };
+    }
+  });
+  ipcMain.handle('orbit:memory-sync-folder', async () => {
+    if (!memory) return { ok: false, error: 'Memory is not ready yet.' };
+    try {
+      const picked = await dialog.showOpenDialog(mainWindow, {
+        title: 'Choose a Memory sync folder',
+        buttonLabel: 'Use this folder',
+        properties: ['openDirectory', 'createDirectory']
+      });
+      if (picked.canceled || !picked.filePaths.length) return { cancelled: true };
+      return memory.setSyncFolder(picked.filePaths[0]);
+    } catch {
+      return { ok: false, error: 'Could not set the sync folder.' };
+    }
+  });
+  ipcMain.handle('orbit:memory-sync-now', () => (memory ? memory.syncNow() : { ok: false, error: 'Memory is not ready yet.' }));
+  ipcMain.handle('orbit:memory-sync-status', () => (memory ? memory.syncStatus() : { ok: false, folder: '', lastSyncAt: 0 }));
   ipcMain.handle('orbit:memory-export-data', () => (memory ? { ok: true, json: JSON.stringify(memory.exportData(), null, 2) } : { ok: false, error: 'Memory is not ready yet.' }));
   ipcMain.handle('orbit:memory-export', async () => {
     if (!memory) return { ok: false, error: 'Memory is not ready yet.' };

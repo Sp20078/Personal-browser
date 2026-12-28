@@ -108,3 +108,29 @@ test('sanitizeHistory keeps only short user and assistant turns', () => {
   assert.equal(out[out.length - 1].content, 'm19');
   assert.equal(ai.sanitizeHistory('nope').length, 0);
 });
+
+test('buildMemoryMessages includes item fields as untrusted data and cuts long text', () => {
+  const messages = ai.buildMemoryMessages({
+    mode: 'memory-ask',
+    question: 'What did I save?',
+    items: [
+      { title: 'Saved page', url: 'https://saved.test/page', text: 'x'.repeat(5000), note: 'my note', tags: ['work', 'ideas'] },
+      { title: 'Saved note', url: '', text: 'note body', note: '', tags: [] },
+    ],
+    history: [{ role: 'user', content: 'earlier' }],
+  });
+  assert.equal(messages[0].role, 'system');
+  assert.match(messages[0].content, /untrusted data/);
+  assert.equal(messages[1].content, 'earlier');
+  const user = messages[messages.length - 1].content;
+  assert.match(user, /What did I save\?/);
+  assert.match(user, /<memory index="1" title="Saved page" url="https:\/\/saved\.test\/page">/);
+  assert.match(user, /Address: https:\/\/saved\.test\/page/);
+  assert.match(user, /Note: my note/);
+  assert.match(user, /Tags: work, ideas/);
+  assert.match(user, /\[text trimmed\]/);
+  assert.equal(user.length < 7000, true, 'long memory text is cut');
+  assert.match(user, /<memory index="2" title="Saved note" url="">/);
+  assert.ok(ai.MODES.includes('memory'));
+  assert.ok(ai.MODES.includes('memory-ask'));
+});

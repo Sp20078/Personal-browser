@@ -91,12 +91,20 @@ function createAssistant({ store, vault, fetchImpl, logger }) {
 
   async function summarize(input = {}) {
     const mode = ai.MODES.includes(input.mode) ? input.mode : 'summary';
-    const pages = Array.isArray(input.pages)
-      ? input.pages.filter(p => p && typeof p.text === 'string' && p.text.trim()).slice(0, 6)
-      : [];
-    if (!pages.length) return { ok: false, error: 'There is no page text to send.' };
     const question = typeof input.question === 'string' ? input.question.trim().slice(0, 1000) : '';
-    if (mode === 'ask' && !question) return { ok: false, error: 'Type a question first.' };
+    const isMemory = mode === 'memory' || mode === 'memory-ask';
+    const pages = isMemory ? [] : (Array.isArray(input.pages)
+      ? input.pages.filter(p => p && typeof p.text === 'string' && p.text.trim()).slice(0, 6)
+      : []);
+    const memoryItems = isMemory && Array.isArray(input.memoryItems)
+      ? input.memoryItems.filter(it => it && typeof it === 'object' && (it.text || it.note || it.title)).slice(0, 8)
+      : [];
+    if (isMemory) {
+      if (!memoryItems.length) return { ok: false, error: 'Save something to Memory first.' };
+    } else if (!pages.length) {
+      return { ok: false, error: 'There is no page text to send.' };
+    }
+    if ((mode === 'ask' || mode === 'memory-ask') && !question) return { ok: false, error: 'Type a question first.' };
     const s = readSettings();
     const p = ai.PROVIDERS[s.provider];
     if (p.id === 'none') return { ok: false, error: 'AI is off. Choose a provider in the assistant settings.' };
@@ -106,13 +114,17 @@ function createAssistant({ store, vault, fetchImpl, logger }) {
     const apiKey = vault.getKey();
     if (p.needsKey && !apiKey) return { ok: false, error: 'Add an API key in the assistant settings.' };
     const config = { provider: p.id, baseUrl, model, apiKey };
-    const messages = ai.buildPageMessages({ mode, pages, question, history: input.history });
-    log('ai request', { mode, provider: p.id, pages: pages.length });
+    const messages = isMemory
+      ? ai.buildMemoryMessages({ mode, items: memoryItems, question, history: input.history })
+      : ai.buildPageMessages({ mode, pages, question, history: input.history });
+    log('ai request', { mode, provider: p.id, items: isMemory ? memoryItems.length : pages.length });
     try {
       const text = await ai.fetchChat(config, messages, { fetchImpl });
-      const source = pages.length === 1
-        ? { title: pages[0].title || 'Untitled', url: pages[0].url || '' }
-        : pages.map(page => ({ title: page.title || 'Untitled', url: page.url || '' }));
+      const source = isMemory
+        ? memoryItems.map(item => ({ title: item.title || 'Untitled', url: item.url || '' }))
+        : (pages.length === 1
+          ? { title: pages[0].title || 'Untitled', url: pages[0].url || '' }
+          : pages.map(page => ({ title: page.title || 'Untitled', url: page.url || '' })));
       return { ok: true, text, source, provider: p.id, model };
     } catch (err) {
       log('ai error', { mode, provider: p.id });

@@ -131,3 +131,15 @@ test('exportMemory returns the export shape', () => {
   assert.deepEqual(out.collections, data.collections);
   assert.deepEqual(M.exportMemory(null).items, []);
 });
+
+test('pickMemoryForAi ranks matching items and falls back to recent items', () => {
+  const items = [
+    { id: 'old', kind: 'note', title: 'Old note', text: 'orbit old', note: '', tags: [], url: '', updatedAt: 1 },
+    { id: 'new', kind: 'note', title: 'New note', text: 'other new', note: '', tags: [], url: '', updatedAt: 9 },
+    { id: 'match', kind: 'page', title: 'Orbit guide', text: 'orbit guide text', note: '', tags: [], url: 'https://orbit.test', updatedAt: 2 },
+  ];
+  assert.deepEqual(M.pickMemoryForAi(items, 'orbit', 8).map(it => it.id), ['match', 'old']);
+  assert.deepEqual(M.pickMemoryForAi(items, 'no-such-word', 2).map(it => it.id), ['new', 'match']);
+  assert.equal(M.itemContentKey({ kind: 'page', url: 'https://a.test' }), 'page:https://a.test');
+  assert.equal(M.itemContentKey({ kind: 'note', text: 'hello' }), 'note:hello');
+});

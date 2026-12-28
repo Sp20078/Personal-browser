@@ -106,3 +106,44 @@ test('assistant supports local Ollama without a key and hides keys in errors', a
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('assistant answers from saved Memory items and cites them', async () => {
+  const dir = tempDir();
+  try {
+    const store = createStore(path.join(dir, 'orbit-store.json'));
+    const vault = createKeyVault({ filePath: path.join(dir, 'orbit-ai-key.json'), safeStorage: null });
+    const { calls, fetchImpl } = fakeFetch();
+    const assistant = createAssistant({ store, vault, fetchImpl });
+    assistant.configure({ provider: 'openai', model: 'gpt-test', apiKey: 'sk-secret-value' });
+
+    const noItems = await assistant.summarize({ mode: 'memory', memoryItems: [] });
+    assert.equal(noItems.ok, false);
+    assert.match(noItems.error, /Save something to Memory/);
+    const noQuestion = await assistant.summarize({ mode: 'memory-ask', memoryItems: [{ title: 'A', text: 'Body' }], question: '' });
+    assert.equal(noQuestion.ok, false);
+    assert.match(noQuestion.error, /question/);
+
+    const res = await assistant.summarize({
+      mode: 'memory-ask',
+      question: 'What is the price?',
+      memoryItems: [
+        { title: 'Shop page', url: 'https://shop.test/item', text: 'The price is five dollars.', note: 'check later', tags: ['shop'] },
+        { title: 'My note', url: '', text: 'Call Sam.', note: '', tags: [] },
+      ],
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.text, 'Short answer.');
+    assert.deepEqual(res.source, [
+      { title: 'Shop page', url: 'https://shop.test/item' },
+      { title: 'My note', url: '' },
+    ]);
+    const body = JSON.parse(calls[calls.length - 1].options.body);
+    const prompt = body.messages[body.messages.length - 1].content;
+    assert.match(prompt, /What is the price\?/);
+    assert.match(prompt, /Shop page/);
+    assert.match(prompt, /The price is five dollars\./);
+    assert.match(prompt, /Call Sam\./);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

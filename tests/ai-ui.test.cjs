@@ -52,3 +52,16 @@ test('AI bridge uses main-process IPC and never exposes the key', () => {
   assert.match(assistant, /safeStorage\.decryptString/);
   assert.doesNotMatch(preload, /getKey/);
 });
+
+test('assistant panel offers the Memory mode', () => {
+  const ui = read('lib/assistant-ui.js');
+  const main = read('electron/main.cjs');
+  assert.match(ui, /Summarize Memory/);
+  assert.match(ui, /Use Memory/);
+  assert.match(ui, /data-ai="use-memory"/);
+  assert.match(ui, /aria-pressed="\$\{assistantState\.useMemory\}"/);
+  assert.match(ui, /memory-ask/);
+  assert.match(ui, /ai-source-name/);
+  assert.match(main, /mode === 'memory'/);
+  assert.match(main, /pickMemoryForAi/);
+});

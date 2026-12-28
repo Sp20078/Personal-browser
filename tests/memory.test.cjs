@@ -11,12 +11,12 @@ const { createMemory, MAX_IMAGE_BYTES } = require('../electron/memory.cjs');
 const GIF = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
 
-function setup(fetchImpl) {
+function setup(fetchImpl, options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-memory-test-'));
   const storePath = path.join(dir, 'orbit-store.json');
   const imagesDir = path.join(dir, 'orbit-memory');
   const store = createStore(storePath);
-  const memory = createMemory({ store, imagesDir, fetchImpl });
+  const memory = createMemory({ store, imagesDir, fetchImpl, undoMs: options.undoMs });
   return { dir, storePath, imagesDir, store, memory };
 }
 
@@ -180,4 +180,140 @@ test('memory exports JSON with embedded images', async () => {
   assert.equal(parsed.items.length, 2);
   assert.match(parsed.items.find(it => it.kind === 'image').image.dataUrl, /^data:image\/gif;base64,/);
   fs.rmSync(ctx.dir, { recursive: true, force: true });
+});
+
+test('memory can undo item and collection deletes and keeps an image until the undo window ends', async () => {
+  const ctx = setup(null, { undoMs: 30 });
+  const saved = await ctx.memory.save({ kind: 'image', title: 'Dot', imageSrc: GIF });
+  const file = path.join(ctx.imagesDir, saved.item.image.file);
+  const removed = ctx.memory.remove(saved.item.id, { undo: true });
+  assert.equal(removed.ok, true);
+  assert.ok(removed.undoToken);
+  assert.equal(removed.undoMs, 30);
+  assert.equal(ctx.memory.list().items.length, 0);
+  assert.equal(fs.existsSync(file), true, 'image stays during the undo window');
+  const restored = ctx.memory.restore(removed.undoToken);
+  assert.equal(restored.ok, true);
+  assert.equal(ctx.memory.list().items.length, 1);
+  assert.equal(ctx.memory.restore(removed.undoToken).ok, false, 'undo token works once');
+
+  const col = ctx.memory.addCollection('Work').collection;
+  ctx.memory.update(saved.item.id, { collectionId: col.id });
+  const colRemoved = ctx.memory.removeCollection(col.id, { undo: true });
+  assert.equal(colRemoved.ok, true);
+  assert.equal(ctx.memory.list().collections.length, 0);
+  assert.equal(ctx.memory.list().items[0].collectionId, '');
+  const colRestored = ctx.memory.restore(colRemoved.undoToken);
+  assert.equal(colRestored.ok, true);
+  assert.equal(colRestored.collection.name, 'Work');
+  assert.equal(ctx.memory.list().collections.length, 1);
+  assert.equal(ctx.memory.list().items[0].collectionId, col.id);
+
+  const gone = ctx.memory.remove(saved.item.id, { undo: true });
+  assert.ok(gone.undoToken);
+  await new Promise(resolve => setTimeout(resolve, 70));
+  assert.equal(fs.existsSync(file), false, 'image file is removed after the undo window');
+  assert.equal(ctx.memory.restore(gone.undoToken).ok, false);
+  fs.rmSync(ctx.dir, { recursive: true, force: true });
+});
+
+test('memory imports an export file, keeps images and skips duplicates', async () => {
+  const source = setup();
+  await source.memory.save({ kind: 'page', title: 'Import page', url: 'https://example.com/import', text: 'Saved page text for import' });
+  const image = (await source.memory.save({ kind: 'image', title: 'Dot', imageSrc: GIF })).item;
+  source.memory.addCollection('Reading');
+  const exported = source.memory.exportData();
+  const file = path.join(source.dir, 'memory-export.json');
+  source.memory.exportToFile(file);
+
+  const target = setup();
+  const imported = target.memory.importFile(file);
+  assert.equal(imported.ok, true);
+  assert.equal(imported.added, 2);
+  assert.equal(imported.collectionsAdded, 1);
+  assert.equal(imported.skipped, 0);
+  const list = target.memory.list();
+  assert.equal(list.items.length, 2);
+  assert.equal(list.collections.length, 1);
+  assert.equal(list.collections[0].name, 'Reading');
+  const copiedImage = list.items.find(it => it.kind === 'image');
+  assert.equal(copiedImage.id, image.id);
+  assert.match(target.memory.imageData(copiedImage.id), /^data:image\/gif;base64,/);
+  assert.equal(fs.existsSync(path.join(target.imagesDir, copiedImage.image.file)), true);
+
+  const again = target.memory.importData(exported);
+  assert.equal(again.ok, true);
+  assert.equal(again.added, 0);
+  assert.equal(again.skipped, 2);
+  assert.equal(again.collectionsAdded, 0);
+  assert.equal(target.memory.list().items.length, 2);
+
+  assert.equal(target.memory.importData('not json').ok, false);
+  assert.equal(target.memory.importData({ format: 'other', items: [] }).ok, false);
+  assert.equal(target.memory.importFile(path.join(target.dir, 'missing.json')).ok, false);
+  fs.rmSync(source.dir, { recursive: true, force: true });
+  fs.rmSync(target.dir, { recursive: true, force: true });
+});
+
+test('memory sync folder merges two devices, newer edits and deletes', async () => {
+  const a = setup(null, { undoMs: 20 });
+  const b = setup(null, { undoMs: 20 });
+  const syncDir = path.join(a.dir, 'synced');
+  fs.mkdirSync(syncDir, { recursive: true });
+  try {
+    const col = a.memory.addCollection('Work').collection;
+    const page = (await a.memory.save({ kind: 'page', title: 'Shared page', url: 'https://example.com/shared', text: 'Shared page body', collectionId: col.id })).item;
+    const image = (await a.memory.save({ kind: 'image', title: 'Dot', imageSrc: GIF })).item;
+    const first = a.memory.setSyncFolder(syncDir);
+    assert.equal(first.ok, true);
+    assert.equal(fs.existsSync(path.join(syncDir, 'orbit-memory-sync.json')), true);
+    assert.equal(a.memory.syncStatus().folder, syncDir);
+
+    const pull = b.memory.setSyncFolder(syncDir);
+    assert.equal(pull.ok, true);
+    let listB = b.memory.list();
+    assert.equal(listB.items.length, 2);
+    assert.equal(listB.collections.length, 1);
+    assert.equal(listB.collections[0].name, 'Work');
+    assert.equal(listB.items.find(it => it.id === page.id).collectionId, col.id);
+    assert.match(b.memory.imageData(image.id), /^data:image\/gif;base64,/);
+    assert.equal(b.memory.syncStatus().folder, syncDir);
+
+    b.memory.update(page.id, { note: 'from B' });
+    await b.memory.save({ kind: 'note', text: 'Note from B' });
+    assert.equal(a.memory.syncNow().ok, true);
+    let listA = a.memory.list();
+    assert.equal(listA.items.find(it => it.id === page.id).note, 'from B');
+    const noteB = listA.items.find(it => it.kind === 'note');
+    assert.ok(noteB);
+
+    a.memory.remove(noteB.id);
+    assert.equal(b.memory.syncNow().ok, true);
+    assert.equal(b.memory.list().items.some(it => it.kind === 'note'), false, 'delete reaches the other device');
+
+    await new Promise(resolve => setTimeout(resolve, 5));
+    b.memory.update(page.id, { note: 'older from B' });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    a.memory.update(page.id, { note: 'newer from A' });
+    assert.equal(b.memory.syncNow().ok, true);
+    assert.equal(a.memory.list().items.find(it => it.id === page.id).note, 'newer from A');
+    assert.equal(b.memory.list().items.find(it => it.id === page.id).note, 'newer from A');
+
+    a.memory.removeCollection(col.id);
+    assert.equal(b.memory.syncNow().ok, true);
+    assert.equal(b.memory.list().collections.length, 0);
+    assert.equal(b.memory.list().items.find(it => it.id === page.id).collectionId, '');
+
+    const badDir = path.join(a.dir, 'bad-sync');
+    fs.mkdirSync(badDir, { recursive: true });
+    fs.writeFileSync(path.join(badDir, 'orbit-memory-sync.json'), 'not json');
+    const bad = b.memory.setSyncFolder(badDir);
+    assert.equal(bad.ok, false);
+    assert.match(bad.error, /sync file/i);
+    assert.equal(b.memory.syncStatus().folder, badDir);
+    assert.equal(b.memory.setSyncFolder(path.join(a.dir, 'missing')).ok, false);
+  } finally {
+    fs.rmSync(a.dir, { recursive: true, force: true });
+    fs.rmSync(b.dir, { recursive: true, force: true });
+  }
 });

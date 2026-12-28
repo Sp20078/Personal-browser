@@ -136,13 +136,26 @@ function storageBytes() {
   } catch { return 0; }
 }
 
-function toast(message) {
+function toast(message, action) {
   const el = $('#toast');
   if (!el) return;
   el.textContent = message;
+  if (action && action.label && typeof action.onClick === 'function') {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-action';
+    btn.textContent = action.label;
+    btn.addEventListener('click', ev => {
+      if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+      clearTimeout(window.toastTimer);
+      el.classList.remove('show');
+      action.onClick();
+    });
+    el.appendChild(btn);
+  }
   el.classList.add('show');
   clearTimeout(window.toastTimer);
-  window.toastTimer = setTimeout(() => el.classList.remove('show'), 2300);
+  window.toastTimer = setTimeout(() => el.classList.remove('show'), action && Number.isFinite(action.duration) ? action.duration : 2300);
 }
 
 function applyAccent() {
