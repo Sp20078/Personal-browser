@@ -1,0 +1,43 @@
+diff --git a/README.md b/README.md
+index 3f053e4..3136093 100644
+--- a/README.md
++++ b/README.md
+@@ -221,7 +221,7 @@ Sync rules:
+ - Two items with the same content are kept once (the newer one wins).
+ - A delete reaches the other computer through a deletion mark. An edit made after the delete keeps the item.
+ - Collections match by id or name; a collection removed on one computer is removed on the other.
+-- Let the folder finish syncing before you use the other computer. If both computers save at the same moment, the last file write can win; the next sync merges what is left.
++- Let the folder finish syncing before you use the other computer. Before Orbit writes the sync file, it checks the file again. If another computer changed the file after Orbit read it, Orbit reads the fresh copy and merges again. If the file keeps changing, Orbit stops without a change and shows an error.
+ - Sync uses a folder, not an Orbit account. The folder needs a local file path that keeps file times.
+ 
+ Memory shows the first 40 matches. When there are more, **Show more** adds 40 at a time. Images load only for cards on screen, so a large Memory list stays light.
+diff --git a/electron/memory.cjs b/electron/memory.cjs
+index 5b1bb71..ab46c4f 100644
+--- a/electron/memory.cjs
++++ b/electron/memory.cjs
+@@ -20,6 +20,7 @@ const SYNC_BACKUP_DIR = 'orbit-memory-backups';
+ const SYNC_BACKUP_PREFIX = 'orbit-memory-sync-backup-';
+ const SYNC_BACKUP_LIMIT = 10;
+ const SYNC_CONFLICT_LIMIT = 100;
++const SYNC_WRITE_ATTEMPTS = 4;
+ const DEFAULT_UNDO_MS = 6000;
+ 
+ function parseDataUrl(src) {
+@@ -475,6 +476,15 @@ function createMemory({ store, imagesDir, fetchImpl, logger, undoMs }) {
+     };
+   }
+ 
++  function readSyncFileText(syncPath) {
++    try {
++      return { ok: true, existed: true, text: fs.readFileSync(syncPath, 'utf8') };
++    } catch (err) {
++      if (err && err.code === 'ENOENT') return { ok: true, existed: false, text: '' };
++      return { ok: false, existed: false, text: '' };
++    }
++  }
++
+   function syncNow() {
+     if (syncing) return { ok: true, busy: true };
+     const meta = readMeta();
+@@ -483,57 +493,66 @@ function createMemory({ store, imagesDir, fetchImpl, logger, undoMs }) {
+     try { stat = fs.statSync(meta.syncFolder)
