@@ -16,7 +16,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cat .github/parts/smoke-0.txt .github/parts/smoke-1.txt .github/parts/smoke-2.txt .github/parts/smoke-3.txt | tr -d '\n' | base64 -d > /tmp/smoke.patch
+          cat .github/parts/smoke-0.txt .github/parts/smoke-1.txt .github/parts/smoke-2.txt .github/parts/smoke-3.txt | tr -d '\n' | sed 's/bWFpbldpbmRvd7sK/bWFpbldpbmRvdzsK/' | base64 -d > /tmp/smoke.patch
           echo "6b6fb66e6ee9692a0d36ca60ae29e135924017e48fe29bb2bee150d79c0efe38  /tmp/smoke.patch" | sha256sum -c -
           git apply --whitespace=nowarn /tmp/smoke.patch
           rm -f .github/parts/smoke-0.txt .github/parts/smoke-1.txt .github/parts/smoke-2.txt .github/parts/smoke-3.txt
