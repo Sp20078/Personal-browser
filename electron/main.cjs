@@ -541,7 +541,9 @@ function registerIpc() {
     }
   });
   ipcMain.handle('orbit:memory-sync-now', () => (memory ? memory.syncNow() : { ok: false, error: 'Memory is not ready yet.' }));
-  ipcMain.handle('orbit:memory-sync-status', () => (memory ? memory.syncStatus() : { ok: false, folder: '', lastSyncAt: 0 }));
+  ipcMain.handle('orbit:memory-sync-status', () => (memory ? memory.syncStatus() : { ok: false, folder: '', lastSyncAt: 0, conflicts: [] }));
+  ipcMain.handle('orbit:memory-sync-restore', (_event, { id } = {}) => (memory ? memory.restoreSyncConflict(String(id || '')) : { ok: false, error: 'Memory is not ready yet.' }));
+  ipcMain.handle('orbit:memory-sync-dismiss', () => (memory ? memory.dismissSyncConflicts() : { ok: false, error: 'Memory is not ready yet.' }));
   ipcMain.handle('orbit:memory-export-data', () => (memory ? { ok: true, json: JSON.stringify(memory.exportData(), null, 2) } : { ok: false, error: 'Memory is not ready yet.' }));
   ipcMain.handle('orbit:memory-export', async () => {
     if (!memory) return { ok: false, error: 'Memory is not ready yet.' };

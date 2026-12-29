@@ -102,6 +102,13 @@
 .mem-head-actions{display:flex;gap:8px;flex-wrap:wrap}
 .mem-sync-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;font-size:11px;color:var(--muted)}
 .mem-sync-status{overflow-wrap:anywhere}
+.mem-sync-report{margin:8px 0;padding:10px 12px;border:1px solid var(--yellow);border-radius:9px;background:rgba(251,191,36,.08);display:flex;flex-direction:column;gap:8px;font-size:12px}
+.mem-conflict-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.mem-conflict-head>div{display:flex;flex-direction:column;gap:2px}
+.mem-conflict{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--line-soft)}
+.mem-conflict-info{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.mem-conflict-info strong{overflow-wrap:anywhere}
+.mem-sync-report .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .mem-more{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:8px;flex-wrap:wrap}
 .mem-chip[aria-pressed="true"]{box-shadow:0 0 0 1px var(--accent)}
 .mem-list:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:10px}

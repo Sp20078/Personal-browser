@@ -53,12 +53,12 @@ test('memory bridge uses main-process IPC and a dedicated image folder', () => {
   const main = read('electron/main.cjs');
   const preload = read('electron/preload.cjs');
   const memory = read('electron/memory.cjs');
-  const channels = ['orbit:memory-list', 'orbit:memory-save-page', 'orbit:memory-save-selection', 'orbit:memory-save-image', 'orbit:memory-add-note', 'orbit:memory-update', 'orbit:memory-remove', 'orbit:memory-restore', 'orbit:memory-collection-add', 'orbit:memory-collection-remove', 'orbit:memory-image', 'orbit:memory-export', 'orbit:memory-export-data', 'orbit:memory-import', 'orbit:memory-sync-folder', 'orbit:memory-sync-now', 'orbit:memory-sync-status'];
+  const channels = ['orbit:memory-list', 'orbit:memory-save-page', 'orbit:memory-save-selection', 'orbit:memory-save-image', 'orbit:memory-add-note', 'orbit:memory-update', 'orbit:memory-remove', 'orbit:memory-restore', 'orbit:memory-collection-add', 'orbit:memory-collection-remove', 'orbit:memory-image', 'orbit:memory-export', 'orbit:memory-export-data', 'orbit:memory-import', 'orbit:memory-sync-folder', 'orbit:memory-sync-now', 'orbit:memory-sync-status', 'orbit:memory-sync-restore', 'orbit:memory-sync-dismiss'];
   for (const channel of channels) {
     assert.ok(main.includes(`'${channel}'`), channel);
     assert.ok(preload.includes(`invoke('${channel}'`), channel);
   }
-  for (const fn of ['memoryList:', 'memorySavePage:', 'memorySaveSelection:', 'memorySaveImage:', 'memoryAddNote:', 'memoryUpdate:', 'memoryRemove:', 'memoryRestore:', 'memoryAddCollection:', 'memoryRemoveCollection:', 'memoryImage:', 'memoryExport:', 'memoryExportData:', 'memoryImport:', 'memoryPickSyncFolder:', 'memorySyncNow:', 'memorySyncStatus:', 'onMemoryChanged:']) {
+  for (const fn of ['memoryList:', 'memorySavePage:', 'memorySaveSelection:', 'memorySaveImage:', 'memoryAddNote:', 'memoryUpdate:', 'memoryRemove:', 'memoryRestore:', 'memoryAddCollection:', 'memoryRemoveCollection:', 'memoryImage:', 'memoryExport:', 'memoryExportData:', 'memoryImport:', 'memoryPickSyncFolder:', 'memorySyncNow:', 'memorySyncStatus:', 'memorySyncRestore:', 'memorySyncDismiss:', 'onMemoryChanged:']) {
     assert.ok(preload.includes(fn), fn);
   }
   assert.match(main, /createMemory/);
@@ -102,6 +102,11 @@ test('memory view offers undo, import, folder sync, paging and labelled controls
   assert.match(view, /tabindex="-1" aria-label="Saved memory items"/);
   assert.match(view, /id="memoryCount" role="status" aria-live="polite"/);
   assert.match(view, /label: 'Undo'/);
+  assert.match(view, /mem-sync-report/);
+  assert.match(view, /Restore old copy/);
+  assert.match(view, /overwritten by sync/);
+  assert.match(view, /'restore-sync'/);
+  assert.match(view, /'dismiss-sync-conflicts'/);
   assert.match(view, /Page saved to memory/);
   assert.match(view, /saved to memory`/);
   assert.match(css, /\.toast-action\{/);

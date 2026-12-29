@@ -317,3 +317,127 @@ test('memory sync folder merges two devices, newer edits and deletes', async () 
     fs.rmSync(b.dir, { recursive: true, force: true });
   }
 });
+
+test('memory sync saves a backup and lists an item overwritten by a newer remote copy', async () => {
+  const a = setup(null, { undoMs: 20 });
+  const b = setup(null, { undoMs: 20 });
+  const syncDir = path.join(a.dir, 'synced');
+  fs.mkdirSync(syncDir, { recursive: true });
+  try {
+    const page = (await a.memory.save({ kind: 'page', title: 'Conflict page', url: 'https://example.com/conflict', text: 'Shared page body' })).item;
+    assert.equal(a.memory.setSyncFolder(syncDir).ok, true);
+    assert.equal(b.memory.setSyncFolder(syncDir).ok, true);
+
+    const localStamp = Date.now();
+    b.store.update(data => {
+      const item = data.memory.items.find(it => it.id === page.id);
+      item.note = 'old copy on B';
+      item.updatedAt = localStamp;
+    });
+    await new Promise(resolve => setTimeout(resolve, 8));
+    a.memory.update(page.id, { note: 'new copy on A' });
+
+    const synced = b.memory.syncNow();
+    assert.equal(synced.ok, true);
+    assert.equal(synced.overwritten.length, 1);
+    assert.equal(synced.overwritten[0].id, page.id);
+    assert.equal(synced.overwritten[0].reason, 'newer');
+    assert.equal(synced.overwritten[0].title, 'Conflict page');
+    assert.match(synced.backupFile, /^orbit-memory-sync-backup-.*\.json$/);
+    assert.equal(b.memory.list().items.find(it => it.id === page.id).note, 'new copy on A');
+
+    const conflicts = b.memory.syncStatus().conflicts;
+    assert.equal(conflicts.length, 1);
+    assert.equal(conflicts[0].id, page.id);
+    assert.equal(conflicts[0].backupFile, synced.backupFile);
+    const backupDir = path.join(syncDir, 'orbit-memory-backups');
+    const backupPath = path.join(backupDir, synced.backupFile);
+    assert.equal(fs.existsSync(backupPath), true);
+    const backup = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+    assert.equal(backup.format, 'orbit-memory-sync-backup');
+    assert.equal(backup.local.items.find(it => it.id === page.id).note, 'old copy on B');
+    assert.equal(backup.remote.items.find(it => it.id === page.id).note, 'new copy on A');
+
+    const beforeCount = fs.readdirSync(backupDir).filter(name => name.endsWith('.json')).length;
+    const again = b.memory.syncNow();
+    assert.equal(again.ok, true);
+    assert.equal(again.overwritten.length, 0);
+    assert.equal(b.memory.syncStatus().conflicts.length, 1, 'an unresolved conflict stays listed');
+    const afterCount = fs.readdirSync(backupDir).filter(name => name.endsWith('.json')).length;
+    assert.equal(afterCount, beforeCount + 1, 'each sync writes a backup first');
+
+    assert.equal(b.memory.dismissSyncConflicts().ok, true);
+    assert.equal(b.memory.syncStatus().conflicts.length, 0);
+  } finally {
+    fs.rmSync(a.dir, { recursive: true, force: true });
+    fs.rmSync(b.dir, { recursive: true, force: true });
+  }
+});
+
+test('memory sync restore brings back an overwritten local copy and syncs it to the other device', async () => {
+  const a = setup(null, { undoMs: 20 });
+  const b = setup(null, { undoMs: 20 });
+  const syncDir = path.join(a.dir, 'synced');
+  fs.mkdirSync(syncDir, { recursive: true });
+  try {
+    const page = (await a.memory.save({ kind: 'page', title: 'Restore page', url: 'https://example.com/restore', text: 'Shared page body' })).item;
+    assert.equal(a.memory.setSyncFolder(syncDir).ok, true);
+    assert.equal(b.memory.setSyncFolder(syncDir).ok, true);
+    const localStamp = Date.now();
+    b.store.update(data => {
+      const item = data.memory.items.find(it => it.id === page.id);
+      item.note = 'B version to restore';
+      item.updatedAt = localStamp;
+    });
+    await new Promise(resolve => setTimeout(resolve, 8));
+    a.memory.update(page.id, { note: 'A newer version' });
+    assert.equal(b.memory.syncNow().ok, true);
+    assert.equal(b.memory.list().items.find(it => it.id === page.id).note, 'A newer version');
+
+    const restored = b.memory.restoreSyncConflict(page.id);
+    assert.equal(restored.ok, true);
+    assert.equal(restored.item.note, 'B version to restore');
+    assert.equal(b.memory.list().items.find(it => it.id === page.id).note, 'B version to restore');
+    assert.equal(b.memory.syncStatus().conflicts.length, 0);
+
+    assert.equal(a.memory.syncNow().ok, true);
+    assert.equal(a.memory.list().items.find(it => it.id === page.id).note, 'B version to restore');
+    assert.equal(b.memory.restoreSyncConflict(page.id).ok, false, 'restored item leaves the conflict list');
+  } finally {
+    fs.rmSync(a.dir, { recursive: true, force: true });
+    fs.rmSync(b.dir, { recursive: true, force: true });
+  }
+});
+
+test('memory sync lists an item removed by a remote delete and restore keeps it after the delete mark', async () => {
+  const a = setup(null, { undoMs: 20 });
+  const b = setup(null, { undoMs: 20 });
+  const syncDir = path.join(a.dir, 'synced');
+  fs.mkdirSync(syncDir, { recursive: true });
+  try {
+    const page = (await a.memory.save({ kind: 'page', title: 'Deleted page', url: 'https://example.com/deleted', text: 'Shared page body' })).item;
+    assert.equal(a.memory.setSyncFolder(syncDir).ok, true);
+    assert.equal(b.memory.setSyncFolder(syncDir).ok, true);
+    a.memory.remove(page.id);
+
+    const synced = b.memory.syncNow();
+    assert.equal(synced.ok, true);
+    assert.equal(b.memory.list().items.some(it => it.id === page.id), false);
+    assert.equal(synced.overwritten.length, 1);
+    assert.equal(synced.overwritten[0].reason, 'deleted');
+    const conflict = b.memory.syncStatus().conflicts[0];
+    const backup = JSON.parse(fs.readFileSync(path.join(syncDir, 'orbit-memory-backups', conflict.backupFile), 'utf8'));
+    assert.equal(backup.local.items.find(it => it.id === page.id).title, 'Deleted page');
+
+    const restored = b.memory.restoreSyncConflict(page.id);
+    assert.equal(restored.ok, true);
+    assert.equal(b.memory.list().items.find(it => it.id === page.id).title, 'Deleted page');
+    assert.equal(b.memory.syncStatus().conflicts.length, 0);
+
+    assert.equal(a.memory.syncNow().ok, true);
+    assert.equal(a.memory.list().items.some(it => it.id === page.id), true, 'restored item returns to the other device');
+  } finally {
+    fs.rmSync(a.dir, { recursive: true, force: true });
+    fs.rmSync(b.dir, { recursive: true, force: true });
+  }
+});

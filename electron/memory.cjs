@@ -16,6 +16,10 @@ const IMAGE_TYPES = {
   'image/bmp': 'bmp',
 };
 const SYNC_FILE = 'orbit-memory-sync.json';
+const SYNC_BACKUP_DIR = 'orbit-memory-backups';
+const SYNC_BACKUP_PREFIX = 'orbit-memory-sync-backup-';
+const SYNC_BACKUP_LIMIT = 10;
+const SYNC_CONFLICT_LIMIT = 100;
 const DEFAULT_UNDO_MS = 6000;
 
 function parseDataUrl(src) {
@@ -50,6 +54,41 @@ function mergeTombMaps(a, b) {
   return out;
 }
 
+function sanitizeSyncConflicts(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    if (typeof entry.id !== 'string' || !entry.id.trim()) continue;
+    const file = path.basename(String(entry.backupFile || '')).slice(0, 200);
+    if (!file) continue;
+    out.push({
+      id: entry.id.trim().slice(0, 64),
+      title: String(entry.title || '').slice(0, 200),
+      kind: memoryCore.KINDS.includes(entry.kind) ? entry.kind : 'note',
+      reason: entry.reason === 'deleted' ? 'deleted' : 'newer',
+      localUpdatedAt: Number.isFinite(entry.localUpdatedAt) ? entry.localUpdatedAt : 0,
+      incomingUpdatedAt: Number.isFinite(entry.incomingUpdatedAt) ? entry.incomingUpdatedAt : 0,
+      backupFile: file,
+    });
+    if (out.length >= SYNC_CONFLICT_LIMIT) break;
+  }
+  return out;
+}
+
+function syncItemFingerprint(item) {
+  return JSON.stringify({
+    kind: item.kind,
+    title: item.title,
+    url: item.url,
+    text: item.text,
+    note: item.note,
+    tags: item.tags || [],
+    collectionId: item.collectionId || '',
+    image: item.image ? { file: item.image.file || '', mime: item.image.mime || '', size: item.image.size || 0, src: item.image.src || '' } : null,
+  });
+}
+
 function createMemory({ store, imagesDir, fetchImpl, logger, undoMs }) {
   const log = typeof logger === 'function' ? logger : () => {};
   const undoWindow = Number.isFinite(undoMs) ? Math.max(1, undoMs) : DEFAULT_UNDO_MS;
@@ -73,6 +112,7 @@ function createMemory({ store, imagesDir, fetchImpl, logger, undoMs }) {
       deletedCollections: sanitizeTombMap(meta.deletedCollections),
       syncFolder: typeof meta.syncFolder === 'string' ? meta.syncFolder : '',
       lastSyncAt: Number.isFinite(meta.lastSyncAt) ? meta.lastSyncAt : 0,
+      syncConflicts: sanitizeSyncConflicts(meta.syncConflicts),
     };
   }
 
@@ -246,7 +286,68 @@ function createMemory({ store, imagesDir, fetchImpl, logger, undoMs }) {
     }
   }
 
+  function backupMemoryData(memory, meta) {
+    const items = memory.items.map(item => {
+      if (item.kind !== 'image' || !item.image) return item;
+      return { ...item, image: { ...item.image, dataUrl: imageDataFrom(memory, item) } };
+    });
+    return {
+      items,
+      collections: memory.collections,
+      deleted: { items: meta.deletedItems, collections: meta.deletedCollections },
+    };
+  }
+
+  function backupFileName(now) {
+    const stamp = new Date(now).toISOString().replace(/[:.]/g, '-');
+    const roll = Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0');
+    return SYNC_BACKUP_PREFIX + stamp + '-' + roll + '.json';
+  }
+
+  function pruneSyncBackups(folder, keepNames) {
+    const dir = path.join(folder, SYNC_BACKUP_DIR);
+    try {
+      const keep = new Set(keepNames || []);
+      const files = fs.readdirSync(dir)
+        .filter(name => name.startsWith(SYNC_BACKUP_PREFIX) && name.endsWith('.json'))
+        .sort()
+        .reverse();
+      files.forEach((name, index) => {
+        if (index < SYNC_BACKUP_LIMIT || keep.has(name)) return;
+        try { fs.rmSync(path.join(dir, name), { force: true }); } catch { /* keep going */ }
+      });
+    } catch { /* backup folder may not exist yet */ }
+  }
+
+  function writeSyncBackup(folder, local, meta, remote, remoteExisted, name, keepNames) {
+    try {
+      const dir = path.join(folder, SYNC_BACKUP_DIR);
+      fs.mkdirSync(dir, { recursive: true });
+      const payload = {
+        app: 'Orbit',
+        format: 'orbit-memory-sync-backup',
+        version: 1,
+        createdAt: Date.now(),
+        local: backupMemoryData(local, meta),
+        remote: remoteExisted ? remote : null,
+      };
+      fs.writeFileSync(path.join(dir, name), JSON.stringify(payload, null, 2), { mode: 0o600 });
+      pruneSyncBackups(folder, [...(keepNames || []), name]);
+      return { ok: true, name };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  function backupFilePath(folder, name) {
+    const safe = path.basename(String(name || ''));
+    if (!safe || safe !== String(name || '')) return '';
+    const full = path.join(folder, SYNC_BACKUP_DIR, safe);
+    return path.dirname(full) === path.join(folder, SYNC_BACKUP_DIR) ? full : '';
+  }
+
   function mergeSync(local, meta, remote) {
+    const overwritten = [];
     const remoteColsRaw = Array.isArray(remote.collections) ? remote.collections : [];
     const remoteItemsRaw = Array.isArray(remote.items) ? remote.items : [];
     const deletedItems = mergeTombMaps(meta.deletedItems, remote.deleted && remote.deleted.items);
@@ -292,7 +393,18 @@ function createMemory({ store, imagesDir, fetchImpl, logger, undoMs }) {
       }
       if (item.collectionId && !keptCollectionIds.has(item.collectionId)) item.collectionId = '';
       const existing = itemsById.get(item.id);
-      if (!existing || (item.updatedAt || 0) > (existing.updatedAt || 0)) {
+      const incomingNewer = (item.updatedAt || 0) > (existing ? (existing.updatedAt || 0) : 0);
+      if (!existing || incomingNewer) {
+        if (existing && syncItemFingerprint(existing) !== syncItemFingerprint(item)) {
+          overwritten.push({
+            id: item.id,
+            title: existing.title,
+            kind: existing.kind,
+            reason: 'newer',
+            localUpdatedAt: existing.updatedAt || 0,
+            incomingUpdatedAt: item.updatedAt || 0,
+          });
+        }
         if (item.kind === 'image' && prepared.upload) item._upload = prepared.upload;
         const dataUrl = raw.image && typeof raw.image.dataUrl === 'string' ? raw.image.dataUrl : '';
         if (dataUrl) item._dataUrl = dataUrl;
@@ -303,7 +415,20 @@ function createMemory({ store, imagesDir, fetchImpl, logger, undoMs }) {
     for (const [id, item] of [...itemsById]) {
       const tomb = deletedItems[id];
       if (tomb && (item.updatedAt || 0) <= tomb) {
-        if (local.items.some(it => it.id === id)) removedLocal.push(item);
+        const localItem = local.items.find(it => it.id === id);
+        if (localItem) {
+          removedLocal.push(item);
+          if (!overwritten.some(entry => entry.id === id)) {
+            overwritten.push({
+              id,
+              title: localItem.title,
+              kind: localItem.kind,
+              reason: 'deleted',
+              localUpdatedAt: localItem.updatedAt || 0,
+              incomingUpdatedAt: tomb,
+            });
+          }
+        }
         itemsById.delete(id);
         continue;
       }
@@ -346,6 +471,7 @@ function createMemory({ store, imagesDir, fetchImpl, logger, undoMs }) {
       deletedItems,
       deletedCollections,
       removed: removedLocal.length,
+      overwritten,
     };
   }
 
@@ -370,19 +496,44 @@ function createMemory({ store, imagesDir, fetchImpl, logger, undoMs }) {
     syncing = true;
     try {
       const local = readMemory();
+      const now = Date.now();
+      const backupName = backupFileName(now);
+      const backup = writeSyncBackup(
+        meta.syncFolder,
+        local,
+        meta,
+        remote,
+        fs.existsSync(syncPath),
+        backupName,
+        meta.syncConflicts.map(entry => entry.backupFile)
+      );
+      if (!backup.ok) return { ok: false, error: 'Could not write the sync backup. Memory was not changed.' };
       const merged = mergeSync(local, meta, remote);
+      const newConflicts = merged.overwritten.map(entry => ({ ...entry, backupFile: backupName }));
+      const oldConflicts = meta.syncConflicts.filter(entry => !newConflicts.some(fresh => fresh.id === entry.id));
+      const syncConflicts = [...newConflicts, ...oldConflicts].slice(0, SYNC_CONFLICT_LIMIT);
       const nextMeta = {
         ...meta,
         deletedItems: merged.deletedItems,
         deletedCollections: merged.deletedCollections,
-        lastSyncAt: Date.now(),
+        lastSyncAt: now,
+        syncConflicts,
       };
       writeMemory(merged.memory);
       writeMeta(nextMeta);
       fs.mkdirSync(meta.syncFolder, { recursive: true });
       fs.writeFileSync(syncPath, JSON.stringify(syncPayload(merged.memory, nextMeta), null, 2), { mode: 0o600 });
-      log('memory sync', { items: merged.memory.items.length, folder: meta.syncFolder });
-      return { ok: true, folder: meta.syncFolder, items: merged.memory.items.length, removed: merged.removed, lastSyncAt: nextMeta.lastSyncAt };
+      log('memory sync', { items: merged.memory.items.length, folder: meta.syncFolder, overwritten: merged.overwritten.length });
+      return {
+        ok: true,
+        folder: meta.syncFolder,
+        items: merged.memory.items.length,
+        removed: merged.removed,
+        overwritten: merged.overwritten,
+        conflicts: syncConflicts,
+        backupFile: backupName,
+        lastSyncAt: nextMeta.lastSyncAt,
+      };
     } catch {
       return { ok: false, error: 'Could not write the sync file in that folder.' };
     } finally {
@@ -412,7 +563,71 @@ function createMemory({ store, imagesDir, fetchImpl, logger, undoMs }) {
 
   function syncStatus() {
     const meta = readMeta();
-    return { ok: true, folder: meta.syncFolder, lastSyncAt: meta.lastSyncAt };
+    return { ok: true, folder: meta.syncFolder, lastSyncAt: meta.lastSyncAt, conflicts: meta.syncConflicts };
+  }
+
+  function restoreSyncConflict(id) {
+    const key = String(id || '').trim();
+    const meta = readMeta();
+    const conflict = meta.syncConflicts.find(entry => entry.id === key);
+    if (!conflict) return { ok: false, error: 'That overwritten item is no longer listed.' };
+    if (!meta.syncFolder) return { ok: false, error: 'Choose a sync folder first.' };
+    const backupPath = backupFilePath(meta.syncFolder, conflict.backupFile);
+    if (!backupPath) return { ok: false, error: 'Could not find the sync backup.' };
+    let backup;
+    try {
+      backup = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+    } catch {
+      return { ok: false, error: 'Could not read the sync backup.' };
+    }
+    if (!backup || backup.format !== 'orbit-memory-sync-backup' || !backup.local || !Array.isArray(backup.local.items)) {
+      return { ok: false, error: 'That sync backup is not valid.' };
+    }
+    const raw = backup.local.items.find(item => item && item.id === key);
+    if (!raw) return { ok: false, error: 'The backup does not contain that item.' };
+    const prepared = prepareItem(raw);
+    if (!prepared) return { ok: false, error: 'The backup copy could not be restored.' };
+    const item = prepared.item;
+    const memory = readMemory();
+    const existingIndex = memory.items.findIndex(it => it.id === item.id);
+    const existing = existingIndex >= 0 ? memory.items[existingIndex] : null;
+    item.updatedAt = Math.max(
+      Date.now(),
+      (item.updatedAt || 0) + 1,
+      (conflict.localUpdatedAt || 0) + 1,
+      (conflict.incomingUpdatedAt || 0) + 1,
+      existing ? (existing.updatedAt || 0) + 1 : 0
+    );
+    if (item.collectionId && !memory.collections.some(c => c.id === item.collectionId)) item.collectionId = '';
+    if (item.kind === 'image') {
+      if (!prepared.upload) return { ok: false, error: 'The backup image could not be restored.' };
+      const file = item.id + '.' + IMAGE_TYPES[prepared.upload.mime];
+      try {
+        writeImageFile(file, prepared.upload.buffer);
+      } catch {
+        return { ok: false, error: 'Could not restore the image file.' };
+      }
+      const oldFile = existing && existing.image && existing.image.file;
+      item.image = { file, mime: prepared.upload.mime, size: prepared.upload.buffer.length, src: item.image.src || '' };
+      if (oldFile && oldFile !== file) removeImageFile(oldFile);
+    }
+    if (existingIndex >= 0) memory.items[existingIndex] = item;
+    else memory.items.unshift(item);
+    writeMemory(memory);
+    const nextMeta = readMeta();
+    delete nextMeta.deletedItems[item.id];
+    nextMeta.syncConflicts = nextMeta.syncConflicts.filter(entry => entry.id !== item.id);
+    writeMeta(nextMeta);
+    log('memory sync restore', { id: item.id });
+    maybeSync();
+    return { ok: true, item };
+  }
+
+  function dismissSyncConflicts() {
+    const meta = readMeta();
+    meta.syncConflicts = [];
+    writeMeta(meta);
+    return { ok: true };
   }
 
   /* ---------- items ---------- */
@@ -683,6 +898,8 @@ function createMemory({ store, imagesDir, fetchImpl, logger, undoMs }) {
     setSyncFolder,
     syncNow,
     syncStatus,
+    restoreSyncConflict,
+    dismissSyncConflicts,
   };
 }
 

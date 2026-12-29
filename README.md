@@ -210,6 +210,10 @@ Deleting an item or a collection shows an **Undo** button in the toast for about
 
 Click **Choose sync folder** and pick a folder that a file sync tool keeps on both computers (for example a Dropbox, OneDrive, iCloud, Syncthing or Nextcloud folder). Orbit writes `orbit-memory-sync.json` in that folder. It syncs after each change and when the Memory view opens: it reads the file, merges both copies and writes the merged copy back. The file includes saved images as base64 data. **Sync now** runs a sync by hand.
 
+Before each sync, Orbit saves a backup in `orbit-memory-backups/` in the sync folder. The backup has the local copy and the sync file copy from before the merge. Orbit keeps the 10 newest backups and any backup needed by a listed conflict.
+
+When a sync replaces or removes a local item because another device has a newer copy or a delete mark, the Memory view lists that item as overwritten. Click **Restore old copy** to put the local version back from the backup. The restored copy gets a new saved time, so the next sync sends it to the other device. Click **Dismiss** to clear the list without restoring.
+
 Sync rules:
 
 - Items match by id. When both computers changed the same item, the newer saved time wins.
@@ -230,4 +234,4 @@ Keyboard and screen readers: filter chips expose a pressed state, the item count
 - Duplicate saves: saving the same page again refreshes its text and keeps its note, tags and collection. A repeated note, selection or image reuses the existing item.
 - Memory needs the desktop app. In the web preview the view opens but only shows a hint.
 - Limits: page text is cut to 20,000 characters and notes to 4,000. Pages with no readable text (canvas apps, PDFs) cannot be saved as pages yet. Folder sync is not an Orbit account, and it needs a local file path that keeps file times.
-- Files: `lib/memory-core.js` (pure helpers: item checks, tags, search, export shape), `electron/memory.cjs` (store access, image files, export), `lib/memory-ui.js` (Memory view), `lib/page-menu.js` and `electron/tab-preload.cjs` (right-click menu). Tests: `tests/memory-core.test.cjs`, `tests/memory.test.cjs`, `tests/memory-ui.test.cjs`.
+- Files: `lib/memory-core.js` (pure helpers: item checks, tags, search, export shape), `electron/memory.cjs` (store access, image files, export and sync backups), `lib/memory-ui.js` (Memory view), `lib/page-menu.js` and `electron/tab-preload.cjs` (right-click menu). Tests: `tests/memory-core.test.cjs`, `tests/memory.test.cjs`, `tests/memory-ui.test.cjs`.

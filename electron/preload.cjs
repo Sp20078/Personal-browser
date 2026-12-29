@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld('orbit', {
   memoryPickSyncFolder: () => invoke('orbit:memory-sync-folder'),
   memorySyncNow: () => invoke('orbit:memory-sync-now'),
   memorySyncStatus: () => invoke('orbit:memory-sync-status'),
+  memorySyncRestore: (id) => invoke('orbit:memory-sync-restore', { id }),
+  memorySyncDismiss: () => invoke('orbit:memory-sync-dismiss'),
   onMemoryChanged: (callback) => on('orbit:memory-changed', callback),
   onState: (callback) => on('orbit:state', callback),
   onFindResult: (callback) => on('orbit:find-result', callback),
