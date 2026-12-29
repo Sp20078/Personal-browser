@@ -66,7 +66,7 @@ python3 -m http.server 8080
 npm test
 ```
 
-GUI smoke check: it starts Electron, loads the window, checks the preload bridge and the shields channel, runs scripted clicks in the Memory view (save, error text, undo, long note, edit form, right-click menu and duplicate toast), checks AI Memory mode against a local test provider, then loads, reloads and removes a temporary unpacked extension.
+GUI smoke check: it starts Electron, loads the window, checks the preload bridge and the shields channel, runs scripted clicks in the Memory view (save, error text, undo, long note, edit form, right-click menu and duplicate toast, sync overwrite list and Restore old copy), checks AI Memory mode against a local test provider, then loads, reloads and removes a temporary unpacked extension.
 
 ```bash
 npm run smoke                       # needs a display

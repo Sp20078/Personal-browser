@@ -20,6 +20,7 @@ const pageMenus = new Map();
 let mainWindow;
 let assistant = null;
 let memory = null;
+let store = null;
 let activeId = null;
 let shieldsOn = true;
 let blockedTotal = 0;
@@ -584,7 +585,7 @@ function createWindow() {
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   if (SMOKE) {
     mainWindow.webContents.once('did-finish-load', () => {
-      require('./smoke.cjs').run({ app, win: mainWindow, session }).catch(() => {});
+      require('./smoke.cjs').run({ app, win: mainWindow, session, memory, store }).catch(() => {});
     });
   }
   mainWindow.loadURL(HOME_URL);
@@ -600,7 +601,7 @@ app.whenReady().then(async () => {
   session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => callback());
   installShields(session.defaultSession);
   await loadStoredExtensions();
-  const store = createStore(path.join(app.getPath('userData'), 'orbit-store.json'));
+  store = createStore(path.join(app.getPath('userData'), 'orbit-store.json'));
   assistant = createAssistant({
     store,
     vault: createKeyVault({ filePath: path.join(app.getPath('userData'), 'orbit-ai-key.json'), safeStorage }),

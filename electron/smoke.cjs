@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { webContents } = require('electron');
 
-async function run({ app, win, session }) {
+async function run({ app, win, session, memory, store }) {
   const steps = [];
   const check = (name, ok, detail) => {
     steps.push({ name, ok: Boolean(ok) });
@@ -184,6 +184,78 @@ async function run({ app, win, session }) {
       check('long memory notes show the title once and the rest below', ui.longOk === true, JSON.stringify(ui));
       check('memory edit form stays open after Save', ui.editOk === true, JSON.stringify(ui));
       check('memory view shows import and sync controls', ui.controls === true, JSON.stringify(ui));
+
+      const syncDir = fs.mkdtempSync(path.join(os.tmpdir(), 'orbit-smoke-sync-'));
+      try {
+        store.update(data => {
+          data.memoryMeta = { ...(data.memoryMeta || {}), syncFolder: '', syncConflicts: [] };
+        });
+        await js(`(async () => {
+          const list = await window.orbit.memoryList();
+          for (const it of list.items) {
+            if (it.text === 'Smoke sync old copy' || it.text === 'Smoke sync newer copy') await window.orbit.memoryRemove(it.id);
+          }
+          return true;
+        })()`);
+        const setSync = memory.setSyncFolder(syncDir);
+        check('memory sync folder is set for the overwrite check', setSync.ok === true, JSON.stringify(setSync));
+        const createdSync = await js(`window.orbit.memoryAddNote({ text: 'Smoke sync old copy' })`);
+        const noteId = createdSync && createdSync.item ? createdSync.item.id : '';
+        check('memory sync note is created', Boolean(noteId), JSON.stringify(createdSync));
+        const syncFile = path.join(syncDir, 'orbit-memory-sync.json');
+        const remoteSync = JSON.parse(fs.readFileSync(syncFile, 'utf8'));
+        const remoteNote = remoteSync.items.find(it => it.id === noteId);
+        check('memory sync file holds the new note', Boolean(remoteNote), JSON.stringify(remoteSync.items.map(it => it.id)));
+        remoteNote.text = 'Smoke sync newer copy';
+        remoteNote.title = 'Smoke sync newer copy';
+        remoteNote.updatedAt = Math.max(Date.now(), (remoteNote.updatedAt || 0) + 1000);
+        fs.writeFileSync(syncFile, JSON.stringify(remoteSync, null, 2));
+        const overwrite = await js(`(async () => {
+          const wait = (ms) => new Promise(r => setTimeout(r, ms));
+          const view = document.getElementById('mainContent');
+          const syncBtn = view.querySelector('[data-memory="sync-now"]');
+          if (!syncBtn) return { clicked: false };
+          syncBtn.click();
+          let conflict = null;
+          for (let i = 0; i < 60; i++) {
+            conflict = view.querySelector('.mem-conflict[data-conflict-id="${noteId}"]');
+            if (conflict) break;
+            await wait(100);
+          }
+          if (!conflict) return { clicked: true, listed: false, text: view.textContent.slice(0, 300) };
+          const title = conflict.querySelector('strong') ? conflict.querySelector('strong').textContent : '';
+          const btn = conflict.querySelector('[data-memory="restore-sync"]');
+          const label = btn ? btn.textContent : '';
+          const listed = Boolean(btn) && label === 'Restore old copy' && title.includes('Smoke sync old copy');
+          if (!btn) return { clicked: true, listed, label, title, restored: false };
+          const before = await window.orbit.memoryList();
+          const beforeItem = before.items.find(it => it.id === '${noteId}');
+          btn.click();
+          let back = null;
+          let conflictGone = false;
+          for (let i = 0; i < 60; i++) {
+            back = view.querySelector('[data-mem-item="${noteId}"]');
+            conflictGone = !view.querySelector('.mem-conflict[data-conflict-id="${noteId}"]');
+            const text = back ? back.textContent : '';
+            if (back && text.includes('Smoke sync old copy') && conflictGone) break;
+            await wait(100);
+          }
+          const after = await window.orbit.memoryList();
+          const afterItem = after.items.find(it => it.id === '${noteId}');
+          return { clicked: true, listed, label, title, beforeText: beforeItem ? beforeItem.text : '', restored: Boolean(back) && Boolean(afterItem) && afterItem.text === 'Smoke sync old copy', viewText: back ? back.textContent : '', conflictGone };
+        })()`);
+        check('memory view lists an item overwritten by sync', overwrite.clicked === true && overwrite.listed === true && overwrite.beforeText === 'Smoke sync newer copy', JSON.stringify(overwrite));
+        check('Restore old copy brings back the old memory copy', overwrite.restored === true && overwrite.conflictGone === true && String(overwrite.viewText).includes('Smoke sync old copy'), JSON.stringify(overwrite));
+        await js(`window.orbit.memoryRemove(${JSON.stringify(noteId)})`);
+      } finally {
+        try { memory.dismissSyncConflicts(); } catch { /* ignore */ }
+        try {
+          store.update(data => {
+            data.memoryMeta = { ...(data.memoryMeta || {}), syncFolder: '', syncConflicts: [] };
+          });
+        } catch { /* ignore */ }
+        fs.rmSync(syncDir, { recursive: true, force: true });
+      }
 
       let aiRequest = '';
       const aiServer = http.createServer((req, res) => {
