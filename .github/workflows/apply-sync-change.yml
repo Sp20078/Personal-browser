@@ -16,7 +16,7 @@ jobs:
       - name: Apply patch and push
         run: |
           set -euo pipefail
-          cat .github/parts/change-0.txt .github/parts/change-1.txt .github/parts/change-2.txt .github/parts/change-3.txt .github/parts/change-4.txt .github/parts/change-5.txt .github/parts/change-6.txt | base64 -d > /tmp/change.patch
+          cat .github/parts/change-0.txt .github/parts/change-1.txt .github/parts/change-2.txt .github/parts/change-3.txt .github/parts/change-4.txt .github/parts/change-5.txt .github/parts/change-6.txt > /tmp/change.patch
           echo "c5288cbcd3b766474e9aaa73628208a138891b318bc8d73d06b4c89ebf26a454  /tmp/change.patch" | sha256sum -c -
           git apply --check /tmp/change.patch
           git apply /tmp/change.patch
