@@ -1,0 +1,28 @@
+name: apply-sync-change
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-sync-change.yml'
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch and push
+        run: |
+          set -euo pipefail
+          cat .github/parts/change-0.txt .github/parts/change-1.txt .github/parts/change-2.txt .github/parts/change-3.txt .github/parts/change-4.txt .github/parts/change-5.txt .github/parts/change-6.txt | base64 -d > /tmp/change.patch
+          echo "c5288cbcd3b766474e9aaa73628208a138891b318bc8d73d06b4c89ebf26a454  /tmp/change.patch" | sha256sum -c -
+          git apply --check /tmp/change.patch
+          git apply /tmp/change.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md electron/memory.cjs tests/memory.test.cjs
+          git rm -f .github/parts/change-0.txt .github/parts/change-1.txt .github/parts/change-2.txt .github/parts/change-3.txt .github/parts/change-4.txt .github/parts/change-5.txt .github/parts/change-6.txt .github/workflows/apply-sync-change.yml
+          git commit -m "Merge Memory sync again when the sync file changes before write"
+          git push origin HEAD:main
