@@ -1,0 +1,49 @@
+   const changedRemote = JSON.parse(remoteText);
++    changedRemote.items.push({ id: 'note-from-a', kind: 'note', title: 'Note from A', url: '', text: 'Saved on A at the same time', note: '', tags: [], collectionId: '', image: null, createdAt: now, updatedAt: now });
++    const changedText = JSON.stringify(changedRemote, null, 2);
++
++    /* Another computer writes the sync file right after Orbit reads the old copy. */
++    const realReadFileSync = fs.readFileSync;
++    let injected = false;
++    fs.readFileSync = function (file, ...rest) {
++      const result = realReadFileSync.call(fs, file, ...rest);
++      if (!injected && String(file) === syncPath) {
++        injected = true;
++        fs.writeFileSync(syncPath, changedText, { mode: 0o600 });
++      }
++      return result;
++    };
++    let synced;
++    try {
++      synced = b.memory.syncNow();
++    } finally {
++      fs.readFileSync = realReadFileSync;
++    }
++
++    assert.equal(injected, true);
++    assert.equal(synced.ok, true);
++    assert.equal(synced.overwritten.length, 0);
++    const itemsB = b.memory.list().items;
++    assert.equal(itemsB.length, 3);
++    assert.ok(itemsB.some(it => it.id === page.id));
++    assert.ok(itemsB.some(it => it.id === 'note-from-b'));
++    assert.ok(itemsB.some(it => it.id === 'note-from-a'), 'the other computer change is kept');
++
++    const finalSync = JSON.parse(fs.readFileSync(syncPath, 'utf8'));
++    const ids = finalSync.items.map(it => it.id);
++    assert.ok(ids.includes(page.id));
++    assert.ok(ids.includes('note-from-b'));
++    assert.ok(ids.includes('note-from-a'));
++
++    const backupDir = path.join(syncDir, 'orbit-memory-backups');
++    const backups = fs.readdirSync(backupDir)
++      .filter(name => name.startsWith('orbit-memory-sync-backup-'))
++      .map(name => JSON.parse(fs.readFileSync(path.join(backupDir, name), 'utf8')));
++    assert.ok(backups.some(backup => backup.remote && backup.remote.items.some(it => it.id === 'note-from-a')), 'the backup keeps the fresh remote copy');
++  } finally {
++    fs.rmSync(a.dir, { recursive: true, force: true });
++    fs.rmSync(b.dir, { recursive: true, force: true });
++  }
++});
++
++test('memory sync stops without a local change when the sync file keeps changing', async (
