@@ -1,0 +1,46 @@
+th,
+-        removed: merged.removed,
+-        overwritten: merged.overwritten,
+-        conflicts: syncConflicts,
+-        backupFile: backupName,
+-        lastSyncAt: nextMeta.lastSyncAt,
+-      };
++      for (let attempt = 0; attempt < SYNC_WRITE_ATTEMPTS; attempt += 1) {
++        const read = readSyncFileText(syncPath);
++        if (!read.ok) return { ok: false, error: 'Could not read the sync file in that folder.' };
++        let remote = { items: [], collections: [], deleted: { items: {}, collections: {} } };
++        if (read.existed) {
++          try {
++            const parsed = JSON.parse(read.text);
++            if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.items)) throw new Error('bad sync file');
++            remote = parsed;
++          } catch {
++            return { ok: false, error: 'Could not read the sync file in that folder.' };
++          }
++        }
++        const local = readMemory();
++        const merged = mergeSync(local, meta, remote);
++        /* Check the sync file again before any write. Another computer may have written it after the read. */
++        const current = readSyncFileText(syncPath);
++        if (!current.ok) return { ok: false, error: 'Could not read the sync file in that folder.' };
++        if (current.text !== read.text) continue;
++        const now = Date.now();
++        const backupName = backupFileName(now);
++        const backup = writeSyncBackup(
++          meta.syncFolder,
++          local,
++          meta,
++          remote,
++          read.existed,
++          backupName,
++          meta.syncConflicts.map(entry => entry.backupFile)
++        );
++        if (!backup.ok) return { ok: false, error: 'Could not write the sync backup. Memory was not changed.' };
++        const newConflicts = merged.overwritten.map(entry => ({ ...entry, backupFile: backupName }));
++        const oldConflicts = meta.syncConflicts.filter(entry => !newConflicts.some(fresh => fresh.id === entry.id));
++        const syncConflicts = [...newConflicts, ...oldConflicts].slice(0, SYNC_CONFLICT_LIMIT);
++        const nextMeta = {
++          ...meta,
++          deletedItems: merged.deletedItems,
++          deletedCollections: merged.deletedCollections,
++          lastSyncAt: 
