@@ -221,7 +221,7 @@ Sync rules:
 - Two items with the same content are kept once (the newer one wins).
 - A delete reaches the other computer through a deletion mark. An edit made after the delete keeps the item.
 - Collections match by id or name; a collection removed on one computer is removed on the other.
-- Let the folder finish syncing before you use the other computer. If both computers save at the same moment, the last file write can win; the next sync merges what is left.
+- Let the folder finish syncing before you use the other computer. Before Orbit writes the sync file, it checks the file again. If another computer changed the file after Orbit read it, Orbit reads the fresh copy and merges again. If the file keeps changing, Orbit stops without a change and shows an error.
 - Sync uses a folder, not an Orbit account. The folder needs a local file path that keeps file times.
 
 Memory shows the first 40 matches. When there are more, **Show more** adds 40 at a time. Images load only for cards on screen, so a large Memory list stays light.

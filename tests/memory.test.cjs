@@ -409,6 +409,123 @@ test('memory sync restore brings back an overwritten local copy and syncs it to 
   }
 });
 
+test('memory sync merges again when the sync file changes before Orbit writes it', async () => {
+  const a = setup(null, { undoMs: 20 });
+  const b = setup(null, { undoMs: 20 });
+  const syncDir = path.join(a.dir, 'synced');
+  fs.mkdirSync(syncDir, { recursive: true });
+  const syncPath = path.join(syncDir, 'orbit-memory-sync.json');
+  try {
+    const page = (await a.memory.save({ kind: 'page', title: 'Shared page', url: 'https://example.com/shared', text: 'Shared page body' })).item;
+    assert.equal(a.memory.setSyncFolder(syncDir).ok, true);
+    assert.equal(b.memory.setSyncFolder(syncDir).ok, true);
+
+    const now = Date.now();
+    const localNote = { id: 'note-from-b', kind: 'note', title: 'Note from B', url: '', text: 'Saved on B before sync', note: '', tags: [], collectionId: '', image: null, createdAt: now, updatedAt: now };
+    b.store.update(data => { data.memory.items.push(localNote); });
+
+    const remoteText = fs.readFileSync(syncPath, 'utf8');
+    const changedRemote = JSON.parse(remoteText);
+    changedRemote.items.push({ id: 'note-from-a', kind: 'note', title: 'Note from A', url: '', text: 'Saved on A at the same time', note: '', tags: [], collectionId: '', image: null, createdAt: now, updatedAt: now });
+    const changedText = JSON.stringify(changedRemote, null, 2);
+
+    /* Another computer writes the sync file right after Orbit reads the old copy. */
+    const realReadFileSync = fs.readFileSync;
+    let injected = false;
+    fs.readFileSync = function (file, ...rest) {
+      const result = realReadFileSync.call(fs, file, ...rest);
+      if (!injected && String(file) === syncPath) {
+        injected = true;
+        fs.writeFileSync(syncPath, changedText, { mode: 0o600 });
+      }
+      return result;
+    };
+    let synced;
+    try {
+      synced = b.memory.syncNow();
+    } finally {
+      fs.readFileSync = realReadFileSync;
+    }
+
+    assert.equal(injected, true);
+    assert.equal(synced.ok, true);
+    assert.equal(synced.overwritten.length, 0);
+    const itemsB = b.memory.list().items;
+    assert.equal(itemsB.length, 3);
+    assert.ok(itemsB.some(it => it.id === page.id));
+    assert.ok(itemsB.some(it => it.id === 'note-from-b'));
+    assert.ok(itemsB.some(it => it.id === 'note-from-a'), 'the other computer change is kept');
+
+    const finalSync = JSON.parse(fs.readFileSync(syncPath, 'utf8'));
+    const ids = finalSync.items.map(it => it.id);
+    assert.ok(ids.includes(page.id));
+    assert.ok(ids.includes('note-from-b'));
+    assert.ok(ids.includes('note-from-a'));
+
+    const backupDir = path.join(syncDir, 'orbit-memory-backups');
+    const backups = fs.readdirSync(backupDir)
+      .filter(name => name.startsWith('orbit-memory-sync-backup-'))
+      .map(name => JSON.parse(fs.readFileSync(path.join(backupDir, name), 'utf8')));
+    assert.ok(backups.some(backup => backup.remote && backup.remote.items.some(it => it.id === 'note-from-a')), 'the backup keeps the fresh remote copy');
+  } finally {
+    fs.rmSync(a.dir, { recursive: true, force: true });
+    fs.rmSync(b.dir, { recursive: true, force: true });
+  }
+});
+
+test('memory sync stops without a local change when the sync file keeps changing', async () => {
+  const a = setup(null, { undoMs: 20 });
+  const b = setup(null, { undoMs: 20 });
+  const syncDir = path.join(a.dir, 'synced');
+  fs.mkdirSync(syncDir, { recursive: true });
+  const syncPath = path.join(syncDir, 'orbit-memory-sync.json');
+  try {
+    await a.memory.save({ kind: 'note', text: 'Shared note' });
+    assert.equal(a.memory.setSyncFolder(syncDir).ok, true);
+    assert.equal(b.memory.setSyncFolder(syncDir).ok, true);
+    const before = b.memory.list().items.length;
+    const backupDir = path.join(syncDir, 'orbit-memory-backups');
+    const backupsBefore = fs.readdirSync(backupDir).filter(name => name.endsWith('.json')).length;
+
+    const now = Date.now();
+    const localNote = { id: 'note-from-b', kind: 'note', title: 'Note from B', url: '', text: 'Saved on B before sync', note: '', tags: [], collectionId: '', image: null, createdAt: now, updatedAt: now };
+    b.store.update(data => { data.memory.items.push(localNote); });
+
+    /* The sync file changes on every read, so the check before the write always fails. */
+    const realReadFileSync = fs.readFileSync;
+    let churn = 0;
+    fs.readFileSync = function (file, ...rest) {
+      const result = realReadFileSync.call(fs, file, ...rest);
+      if (String(file) === syncPath) {
+        churn += 1;
+        const data = JSON.parse(result);
+        data.items.push({ id: 'churn-' + churn, kind: 'note', title: 'Churn ' + churn, url: '', text: 'Change ' + churn, note: '', tags: [], collectionId: '', image: null, createdAt: now, updatedAt: now });
+        fs.writeFileSync(syncPath, JSON.stringify(data, null, 2), { mode: 0o600 });
+      }
+      return result;
+    };
+    let synced;
+    try {
+      synced = b.memory.syncNow();
+    } finally {
+      fs.readFileSync = realReadFileSync;
+    }
+
+    assert.equal(synced.ok, false);
+    assert.match(synced.error, /kept changing/i);
+    assert.ok(churn >= 4);
+    const itemsB = b.memory.list().items;
+    assert.equal(itemsB.length, before + 1);
+    assert.ok(itemsB.some(it => it.id === 'note-from-b'));
+    assert.equal(itemsB.some(it => it.id.startsWith('churn-')), false, 'no remote item is half-applied');
+    const backupsAfter = fs.readdirSync(backupDir).filter(name => name.endsWith('.json')).length;
+    assert.equal(backupsAfter, backupsBefore, 'no backup is written for an uncommitted sync');
+  } finally {
+    fs.rmSync(a.dir, { recursive: true, force: true });
+    fs.rmSync(b.dir, { recursive: true, force: true });
+  }
+});
+
 test('memory sync lists an item removed by a remote delete and restore keeps it after the delete mark', async () => {
   const a = setup(null, { undoMs: 20 });
   const b = setup(null, { undoMs: 20 });

@@ -20,6 +20,7 @@ const SYNC_BACKUP_DIR = 'orbit-memory-backups';
 const SYNC_BACKUP_PREFIX = 'orbit-memory-sync-backup-';
 const SYNC_BACKUP_LIMIT = 10;
 const SYNC_CONFLICT_LIMIT = 100;
+const SYNC_WRITE_ATTEMPTS = 4;
 const DEFAULT_UNDO_MS = 6000;
 
 function parseDataUrl(src) {
@@ -475,6 +476,15 @@ function createMemory({ store, imagesDir, fetchImpl, logger, undoMs }) {
     };
   }
 
+  function readSyncFileText(syncPath) {
+    try {
+      return { ok: true, existed: true, text: fs.readFileSync(syncPath, 'utf8') };
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return { ok: true, existed: false, text: '' };
+      return { ok: false, existed: false, text: '' };
+    }
+  }
+
   function syncNow() {
     if (syncing) return { ok: true, busy: true };
     const meta = readMeta();
@@ -483,57 +493,66 @@ function createMemory({ store, imagesDir, fetchImpl, logger, undoMs }) {
     try { stat = fs.statSync(meta.syncFolder); } catch { return { ok: false, error: 'The sync folder cannot be found.' }; }
     if (!stat.isDirectory()) return { ok: false, error: 'The sync folder cannot be found.' };
     const syncPath = path.join(meta.syncFolder, SYNC_FILE);
-    let remote = { items: [], collections: [], deleted: { items: {}, collections: {} } };
-    if (fs.existsSync(syncPath)) {
-      try {
-        const parsed = JSON.parse(fs.readFileSync(syncPath, 'utf8'));
-        if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.items)) throw new Error('bad sync file');
-        remote = parsed;
-      } catch {
-        return { ok: false, error: 'Could not read the sync file in that folder.' };
-      }
-    }
     syncing = true;
     try {
-      const local = readMemory();
-      const now = Date.now();
-      const backupName = backupFileName(now);
-      const backup = writeSyncBackup(
-        meta.syncFolder,
-        local,
-        meta,
-        remote,
-        fs.existsSync(syncPath),
-        backupName,
-        meta.syncConflicts.map(entry => entry.backupFile)
-      );
-      if (!backup.ok) return { ok: false, error: 'Could not write the sync backup. Memory was not changed.' };
-      const merged = mergeSync(local, meta, remote);
-      const newConflicts = merged.overwritten.map(entry => ({ ...entry, backupFile: backupName }));
-      const oldConflicts = meta.syncConflicts.filter(entry => !newConflicts.some(fresh => fresh.id === entry.id));
-      const syncConflicts = [...newConflicts, ...oldConflicts].slice(0, SYNC_CONFLICT_LIMIT);
-      const nextMeta = {
-        ...meta,
-        deletedItems: merged.deletedItems,
-        deletedCollections: merged.deletedCollections,
-        lastSyncAt: now,
-        syncConflicts,
-      };
-      writeMemory(merged.memory);
-      writeMeta(nextMeta);
-      fs.mkdirSync(meta.syncFolder, { recursive: true });
-      fs.writeFileSync(syncPath, JSON.stringify(syncPayload(merged.memory, nextMeta), null, 2), { mode: 0o600 });
-      log('memory sync', { items: merged.memory.items.length, folder: meta.syncFolder, overwritten: merged.overwritten.length });
-      return {
-        ok: true,
-        folder: meta.syncFolder,
-        items: merged.memory.items.length,
-        removed: merged.removed,
-        overwritten: merged.overwritten,
-        conflicts: syncConflicts,
-        backupFile: backupName,
-        lastSyncAt: nextMeta.lastSyncAt,
-      };
+      for (let attempt = 0; attempt < SYNC_WRITE_ATTEMPTS; attempt += 1) {
+        const read = readSyncFileText(syncPath);
+        if (!read.ok) return { ok: false, error: 'Could not read the sync file in that folder.' };
+        let remote = { items: [], collections: [], deleted: { items: {}, collections: {} } };
+        if (read.existed) {
+          try {
+            const parsed = JSON.parse(read.text);
+            if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.items)) throw new Error('bad sync file');
+            remote = parsed;
+          } catch {
+            return { ok: false, error: 'Could not read the sync file in that folder.' };
+          }
+        }
+        const local = readMemory();
+        const merged = mergeSync(local, meta, remote);
+        /* Check the sync file again before any write. Another computer may have written it after the read. */
+        const current = readSyncFileText(syncPath);
+        if (!current.ok) return { ok: false, error: 'Could not read the sync file in that folder.' };
+        if (current.text !== read.text) continue;
+        const now = Date.now();
+        const backupName = backupFileName(now);
+        const backup = writeSyncBackup(
+          meta.syncFolder,
+          local,
+          meta,
+          remote,
+          read.existed,
+          backupName,
+          meta.syncConflicts.map(entry => entry.backupFile)
+        );
+        if (!backup.ok) return { ok: false, error: 'Could not write the sync backup. Memory was not changed.' };
+        const newConflicts = merged.overwritten.map(entry => ({ ...entry, backupFile: backupName }));
+        const oldConflicts = meta.syncConflicts.filter(entry => !newConflicts.some(fresh => fresh.id === entry.id));
+        const syncConflicts = [...newConflicts, ...oldConflicts].slice(0, SYNC_CONFLICT_LIMIT);
+        const nextMeta = {
+          ...meta,
+          deletedItems: merged.deletedItems,
+          deletedCollections: merged.deletedCollections,
+          lastSyncAt: now,
+          syncConflicts,
+        };
+        writeMemory(merged.memory);
+        writeMeta(nextMeta);
+        fs.mkdirSync(meta.syncFolder, { recursive: true });
+        fs.writeFileSync(syncPath, JSON.stringify(syncPayload(merged.memory, nextMeta), null, 2), { mode: 0o600 });
+        log('memory sync', { items: merged.memory.items.length, folder: meta.syncFolder, overwritten: merged.overwritten.length, attempts: attempt + 1 });
+        return {
+          ok: true,
+          folder: meta.syncFolder,
+          items: merged.memory.items.length,
+          removed: merged.removed,
+          overwritten: merged.overwritten,
+          conflicts: syncConflicts,
+          backupFile: backupName,
+          lastSyncAt: nextMeta.lastSyncAt,
+        };
+      }
+      return { ok: false, error: 'The sync file kept changing. Memory was not changed. Try again.' };
     } catch {
       return { ok: false, error: 'Could not write the sync file in that folder.' };
     } finally {
