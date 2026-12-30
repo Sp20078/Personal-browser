@@ -33,7 +33,7 @@
 +      : backup.local.items.find(item => item && item.id === key);
      if (!raw) return { ok: false, error: 'The backup does not contain that item.' };
      const prepared = prepareItem(raw);
-    if (!prepared) return { ok: false, error: 'The backup copy could not be restored.' };
+     if (!prepared) return { ok: false, error: 'The backup copy could not be restored.' };
 diff --git a/lib/memory-ui.js b/lib/memory-ui.js
 index c2b0906..b45957d 100644
 --- a/lib/memory-ui.js
