@@ -409,6 +409,101 @@ test('memory sync restore brings back an overwritten local copy and syncs it to 
   }
 });
 
+test('memory sync lists an item as a conflict when the two saved times are far apart', async () => {
+  const a = setup(null, { undoMs: 20 });
+  const b = setup(null, { undoMs: 20 });
+  const syncDir = path.join(a.dir, 'synced');
+  fs.mkdirSync(syncDir, { recursive: true });
+  const syncPath = path.join(syncDir, 'orbit-memory-sync.json');
+  try {
+    const page = (await a.memory.save({ kind: 'page', title: 'Clock page', url: 'https://example.com/clock', text: 'Shared page body' })).item;
+    assert.equal(a.memory.setSyncFolder(syncDir).ok, true);
+    assert.equal(b.memory.setSyncFolder(syncDir).ok, true);
+
+    const base = Date.now();
+    const fastStamp = base + 2 * 60 * 60 * 1000;
+    /* Computer A has a clock that is two hours fast. */
+    const remote = JSON.parse(fs.readFileSync(syncPath, 'utf8'));
+    const remoteItem = remote.items.find(it => it.id === page.id);
+    remoteItem.note = 'copy from the fast clock';
+    remoteItem.updatedAt = fastStamp;
+    fs.writeFileSync(syncPath, JSON.stringify(remote, null, 2), { mode: 0o600 });
+    b.store.update(data => {
+      const item = data.memory.items.find(it => it.id === page.id);
+      item.note = 'copy from B';
+      item.updatedAt = base;
+    });
+
+    const synced = b.memory.syncNow();
+    assert.equal(synced.ok, true);
+    assert.equal(synced.overwritten.length, 1, 'the item is listed as a conflict');
+    assert.equal(synced.overwritten[0].id, page.id);
+    assert.equal(synced.overwritten[0].reason, 'clock');
+    assert.equal(synced.overwritten[0].localUpdatedAt, base);
+    assert.equal(synced.overwritten[0].incomingUpdatedAt, fastStamp);
+    assert.equal(b.memory.list().items.find(it => it.id === page.id).note, 'copy from B', 'Orbit keeps the local copy and does not pick one');
+
+    const conflict = b.memory.syncStatus().conflicts[0];
+    assert.equal(conflict.reason, 'clock');
+    const backup = JSON.parse(fs.readFileSync(path.join(syncDir, 'orbit-memory-backups', conflict.backupFile), 'utf8'));
+    assert.equal(backup.local.items.find(it => it.id === page.id).note, 'copy from B');
+    assert.equal(backup.remote.items.find(it => it.id === page.id).note, 'copy from the fast clock');
+
+    const written = JSON.parse(fs.readFileSync(syncPath, 'utf8'));
+    assert.equal(written.items.find(it => it.id === page.id).note, 'copy from B', 'the sync file keeps the local copy');
+  } finally {
+    fs.rmSync(a.dir, { recursive: true, force: true });
+    fs.rmSync(b.dir, { recursive: true, force: true });
+  }
+});
+
+test('memory sync lists a conflict for a slow remote clock and restore brings back the other copy', async () => {
+  const a = setup(null, { undoMs: 20 });
+  const b = setup(null, { undoMs: 20 });
+  const syncDir = path.join(a.dir, 'synced');
+  fs.mkdirSync(syncDir, { recursive: true });
+  const syncPath = path.join(syncDir, 'orbit-memory-sync.json');
+  try {
+    const page = (await a.memory.save({ kind: 'page', title: 'Slow clock page', url: 'https://example.com/slow', text: 'Shared page body' })).item;
+    assert.equal(a.memory.setSyncFolder(syncDir).ok, true);
+    assert.equal(b.memory.setSyncFolder(syncDir).ok, true);
+
+    const base = Date.now();
+    const fastStamp = base + 3 * 60 * 60 * 1000;
+    /* Computer A has a clock that is three hours behind B. */
+    const remote = JSON.parse(fs.readFileSync(syncPath, 'utf8'));
+    const remoteItem = remote.items.find(it => it.id === page.id);
+    remoteItem.note = 'copy from the slow clock';
+    remoteItem.updatedAt = base - 1000;
+    fs.writeFileSync(syncPath, JSON.stringify(remote, null, 2), { mode: 0o600 });
+    a.store.update(data => {
+      const item = data.memory.items.find(it => it.id === page.id);
+      item.note = 'copy from the slow clock';
+      item.updatedAt = base - 1000;
+    });
+    b.store.update(data => {
+      const item = data.memory.items.find(it => it.id === page.id);
+      item.note = 'copy from B';
+      item.updatedAt = fastStamp;
+    });
+
+    const synced = b.memory.syncNow();
+    assert.equal(synced.ok, true);
+    assert.equal(synced.overwritten.length, 1, 'the item is listed as a conflict instead of picking the newer time');
+    assert.equal(synced.overwritten[0].reason, 'clock');
+    assert.equal(b.memory.list().items.find(it => it.id === page.id).note, 'copy from B');
+
+    const restored = b.memory.restoreSyncConflict(page.id);
+    assert.equal(restored.ok, true);
+    assert.equal(restored.item.note, 'copy from the slow clock', 'restore brings back the other computer copy');
+    assert.equal(a.memory.syncNow().ok, true);
+    assert.equal(a.memory.list().items.find(it => it.id === page.id).note, 'copy from the slow clock');
+  } finally {
+    fs.rmSync(a.dir, { recursive: true, force: true });
+    fs.rmSync(b.dir, { recursive: true, force: true });
+  }
+});
+
 test('memory sync merges again when the sync file changes before Orbit writes it', async () => {
   const a = setup(null, { undoMs: 20 });
   const b = setup(null, { undoMs: 20 });

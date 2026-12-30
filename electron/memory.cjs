@@ -21,6 +21,8 @@ const SYNC_BACKUP_PREFIX = 'orbit-memory-sync-backup-';
 const SYNC_BACKUP_LIMIT = 10;
 const SYNC_CONFLICT_LIMIT = 100;
 const SYNC_WRITE_ATTEMPTS = 4;
+/* Saved times from two computers can differ when their clocks differ. Above this gap, Orbit does not pick a winner. */
+const SYNC_CLOCK_SKEW_MS = 5 * 60 * 1000;
 const DEFAULT_UNDO_MS = 6000;
 
 function parseDataUrl(src) {
@@ -67,7 +69,7 @@ function sanitizeSyncConflicts(raw) {
       id: entry.id.trim().slice(0, 64),
       title: String(entry.title || '').slice(0, 200),
       kind: memoryCore.KINDS.includes(entry.kind) ? entry.kind : 'note',
-      reason: entry.reason === 'deleted' ? 'deleted' : 'newer',
+      reason: entry.reason === 'deleted' ? 'deleted' : (entry.reason === 'clock' ? 'clock' : 'newer'),
       localUpdatedAt: Number.isFinite(entry.localUpdatedAt) ? entry.localUpdatedAt : 0,
       incomingUpdatedAt: Number.isFinite(entry.incomingUpdatedAt) ? entry.incomingUpdatedAt : 0,
       backupFile: file,
@@ -394,7 +396,22 @@ function createMemory({ store, imagesDir, fetchImpl, logger, undoMs }) {
       }
       if (item.collectionId && !keptCollectionIds.has(item.collectionId)) item.collectionId = '';
       const existing = itemsById.get(item.id);
-      const incomingNewer = (item.updatedAt || 0) > (existing ? (existing.updatedAt || 0) : 0);
+      const localStamp = existing ? (existing.updatedAt || 0) : 0;
+      const incomingStamp = item.updatedAt || 0;
+      const stampGap = Math.abs(incomingStamp - localStamp);
+      if (existing && stampGap > SYNC_CLOCK_SKEW_MS && syncItemFingerprint(existing) !== syncItemFingerprint(item)) {
+        /* The clocks on the two computers differ by a lot. Orbit cannot tell which copy is newer, so it keeps the local copy and lists the item. */
+        overwritten.push({
+          id: item.id,
+          title: existing.title,
+          kind: existing.kind,
+          reason: 'clock',
+          localUpdatedAt: localStamp,
+          incomingUpdatedAt: incomingStamp,
+        });
+        continue;
+      }
+      const incomingNewer = incomingStamp > localStamp;
       if (!existing || incomingNewer) {
         if (existing && syncItemFingerprint(existing) !== syncItemFingerprint(item)) {
           overwritten.push({
@@ -602,7 +619,9 @@ function createMemory({ store, imagesDir, fetchImpl, logger, undoMs }) {
     if (!backup || backup.format !== 'orbit-memory-sync-backup' || !backup.local || !Array.isArray(backup.local.items)) {
       return { ok: false, error: 'That sync backup is not valid.' };
     }
-    const raw = backup.local.items.find(item => item && item.id === key);
+    const raw = conflict.reason === 'clock'
+      ? (backup.remote && Array.isArray(backup.remote.items) ? backup.remote.items : []).find(item => item && item.id === key)
+      : backup.local.items.find(item => item && item.id === key);
     if (!raw) return { ok: false, error: 'The backup does not contain that item.' };
     const prepared = prepareItem(raw);
     if (!prepared) return { ok: false, error: 'The backup copy could not be restored.' };

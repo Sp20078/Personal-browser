@@ -212,11 +212,12 @@ Click **Choose sync folder** and pick a folder that a file sync tool keeps on bo
 
 Before each sync, Orbit saves a backup in `orbit-memory-backups/` in the sync folder. The backup has the local copy and the sync file copy from before the merge. Orbit keeps the 10 newest backups and any backup needed by a listed conflict.
 
-When a sync replaces or removes a local item because another device has a newer copy or a delete mark, the Memory view lists that item as overwritten. Click **Restore old copy** to put the local version back from the backup. The restored copy gets a new saved time, so the next sync sends it to the other device. Click **Dismiss** to clear the list without restoring.
+When a sync replaces or removes a local item because another device has a newer copy or a delete mark, the Memory view lists that item as overwritten. Click **Restore old copy** to put the local version back from the backup. The restored copy gets a new saved time, so the next sync sends it to the other device. For a clock conflict (see the sync rules), the local copy was kept, so **Restore old copy** puts the other computer's copy back instead. Click **Dismiss** to clear the list without restoring.
 
 Sync rules:
 
 - Items match by id. When both computers changed the same item, the newer saved time wins.
+- When the two saved times of a changed item are more than 5 minutes apart, the clocks may differ. Orbit keeps the local copy and lists the item as a conflict. It does not pick one copy. The backup holds both copies.
 - Items that exist on only one computer are kept.
 - Two items with the same content are kept once (the newer one wins).
 - A delete reaches the other computer through a deletion mark. An edit made after the delete keeps the item.
