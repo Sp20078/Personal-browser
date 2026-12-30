@@ -15,7 +15,6 @@ jobs:
       - name: Apply patch
         run: |
           set -euo pipefail
-          python3 -c "p = '.github/parts-clock/p01.txt'; d = open(p, 'rb').read(); old = b'raw);\n    if (!prepared) return'; new = b'raw);\n     if (!prepared) return'; assert d.count(old) == 1, 'p01 fix failed'; open(p, 'wb').write(d.replace(old, new))"
           cat .github/parts-clock/p00.txt .github/parts-clock/p01.txt .github/parts-clock/p02.txt .github/parts-clock/p03.txt > /tmp/clock.patch
           echo "8b8505a091cbcaa119cc26ee87e651bedf6e9e610993a70e4798bd570373e4d6  /tmp/clock.patch" | sha256sum -c -
           git apply --whitespace=nowarn /tmp/clock.patch
