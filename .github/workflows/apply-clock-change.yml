@@ -1,0 +1,33 @@
+name: Apply clock change
+on:
+  push:
+    paths:
+      - .github/workflows/apply-clock-change.yml
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Apply patch
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+p = '.github/parts-clock/p01.txt'
+d = open(p, 'rb').read()
+old = b"raw);\n    if (!prepared) return"
+new = b"raw);\n     if (!prepared) return"
+if d.count(old) != 1:
+    raise SystemExit('p01 fix failed')
+open(p, 'wb').write(d.replace(old, new))
+PY
+          cat .github/parts-clock/p00.txt .github/parts-clock/p01.txt .github/parts-clock/p02.txt .github/parts-clock/p03.txt > /tmp/clock.patch
+          echo "8b8505a091cbcaa119cc26ee87e651bedf6e9e610993a70e4798bd570373e4d6  /tmp/clock.patch" | sha256sum -c -
+          git apply --whitespace=nowarn /tmp/clock.patch
+          git rm -rf .github/parts-clock .github/workflows/apply-clock-change.yml
+          git add README.md electron/memory.cjs lib/memory-ui.js tests/memory.test.cjs
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Handle clock differences in Memory sync"
+          git push origin HEAD:main
